@@ -66,7 +66,7 @@ SQLEOF
    - LookML: `` `<project_id>.AGENTS.LOOKML_VIEW` `` (`sql_table_name`), `` `<project_id>.AGENTS.LOOKML_DIMENSION` ``
    - Omni: `` `<project_id>.AGENTS.OMNI_VIEW` `` (`schema`, `table_name`, `description`), `` `<project_id>.AGENTS.OMNI_DIMENSION` ``;
      use `` `<project_id>.AGENTS.OMNI_TOPIC_JOIN` `` to understand which views are reachable within a topic.
-   - Sigma: `` `<project_id>.AGENTS.SIGMA_ELEMENT` `` (`source_path` is the warehouse table, `element_name`, `description`),
+   - Sigma: `` `<project_id>.AGENTS.SIGMA_ELEMENT` `` (`source_path` is the warehouse table, `element_name`, `description`, `filters`),
      `` `<project_id>.AGENTS.SIGMA_COLUMN` `` (`name`, `kind`, `formula`, `description`); join metrics and columns to their
      element on `source_path`.
    - dbt, *only if present in root*: `` `<project_id>.AGENTS.DBT_MODEL` `` / `` `<project_id>.AGENTS.DBT_COLUMN` ``
@@ -96,9 +96,12 @@ SQLEOF
    Sigma syntax, not SQL — never copy it into a query.
    Sigma's `Count` and `CountDistinct` skip empty strings as well as NULLs, but plain SQL counts empty strings:
    for a text column use `COUNT(NULLIF(col, ''))` and `COUNT(DISTINCT NULLIF(col, ''))` (not for numeric columns).
-   Agents Schema does not record the filters applied to a Sigma element (for example, only completed orders), so a
-   metric computed from `source_path` can include rows that Sigma excludes. Say so alongside the number instead of
-   presenting it as Sigma's own figure.
+   A Sigma element can also restrict its rows (for example, only completed orders), and `SIGMA_ELEMENT.filters` holds
+   those as JSON text (`NULL` when there are none). Each filter has a `column` (a `SIGMA_COLUMN.name`), a `kind`, and
+   the fields for that kind: `list` (`mode`, `values`), `number-range` (`min`, `max`), `text-match` (`mode`, `value`,
+   `case`). Read `filters` before computing a Sigma metric and apply the ones you understand in the `WHERE` clause.
+   If a filter is of another kind, or you cannot tell what it does, compute the number without it and say that
+   Sigma's own figure may differ.
 
 5. **Pick the time grain from metadata.** Use the time dimension the metadata marks
    (`osi_field.is_time_dimension`, or a LookML `dimension_group`). For "current"/snapshot
@@ -139,7 +142,7 @@ Replace `<project_id>` with the actual project ID from `agents.yml` throughout.
 | `` `<project_id>.AGENTS.OMNI_TOPIC` `` | `topic_name`, `base_view`, `label`, `group_label`, `description`, `ai_context` |
 | `` `<project_id>.AGENTS.OMNI_TOPIC_JOIN` `` | `topic_name`, `from_view`, `to_view` |
 | `` `<project_id>.AGENTS.SIGMA_METRIC` `` | `source_path`, `name`, `formula`, `description` |
-| `` `<project_id>.AGENTS.SIGMA_ELEMENT` `` | `source_path`, `source_file`, `page_name`, `element_name`, `description` |
+| `` `<project_id>.AGENTS.SIGMA_ELEMENT` `` | `source_path`, `source_file`, `page_name`, `element_name`, `description`, `filters` |
 | `` `<project_id>.AGENTS.SIGMA_COLUMN` `` | `source_path`, `name`, `kind`, `formula`, `description` |
 | `` `<project_id>.AGENTS.DBT_MODEL` `` | `unique_id`, `name`, `schema_name`, `description`, `meta` |
 | `` `<project_id>.AGENTS.DBT_COLUMN` `` | `model_id`, `column_name`, `data_type`, `description`, `meta` |

@@ -337,12 +337,13 @@ class IngestTests(unittest.TestCase):
         dest = self._run()
         element_insert = next(c for c in dest.calls if c[0] == "insert" and c[1] == SIGMA_ELEMENT.name)
         orders_row = next(r for r in element_insert[2] if r[0] == _ORDERS_PATH)
-        source_path, source_file, page_name, element_name, connection_id, description = orders_row
+        source_path, source_file, page_name, element_name, connection_id, description, filters = orders_row
         self.assertEqual(source_path, _ORDERS_PATH)
         self.assertEqual(source_file, "model.sigma.yaml")
         self.assertEqual(page_name, "Revenue")
         self.assertEqual(element_name, "Orders")
         self.assertEqual(connection_id, "conn-abc")
+        self.assertIsNone(filters)  # the fixture element has no filters
 
     def test_ingest_extracts_columns_with_kind(self):
         dest = self._run()
@@ -722,15 +723,138 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result, 1)
 
 
+# The element from Sigma's "Example representation: Data model with filters" page (columns trimmed to the ones
+# the filters use): a number range, a list and a text match.
+_DOCUMENTED_FILTER_EXAMPLE = """
+{
+  "dataModelId": "783e1f45", "name": "filters", "schemaVersion": 1,
+  "pages": [{"id": "6OZtvsushK", "name": "Page 1", "elements": [{
+    "id": "IkoY1seJXG", "kind": "table",
+    "source": {"connectionId": "b577", "kind": "warehouse-table",
+               "path": ["EXAMPLES", "PLUGS_ELECTRONICS", "PLUGS_ELECTRONICS_HANDS_ON_LAB_DATA"]},
+    "columns": [
+      {"id": "inode-PSC2/QUANTITY", "formula": "[PLUGS_ELECTRONICS_HANDS_ON_LAB_DATA/Quantity]"},
+      {"id": "inode-PSC2/PRODUCT_TYPE", "formula": "[PLUGS_ELECTRONICS_HANDS_ON_LAB_DATA/Product Type]"},
+      {"id": "inode-PSC2/PRODUCT_NAME", "formula": "[PLUGS_ELECTRONICS_HANDS_ON_LAB_DATA/Product Name]"}
+    ],
+    "filters": [
+      {"id": "EJ6f0UA3DE", "columnId": "inode-PSC2/QUANTITY", "kind": "number-range",
+       "includeNulls": "when-no-value-is-selected", "min": 4, "max": 10},
+      {"id": "aMohKq9V3s", "columnId": "inode-PSC2/PRODUCT_TYPE", "kind": "list", "mode": "include", "values": ["Music"]},
+      {"id": "O8sbuZBeSI", "columnId": "inode-PSC2/PRODUCT_NAME", "kind": "text-match", "mode": "contains",
+       "value": "Geek Squad Certified", "case": "insensitive", "includeNulls": "when-no-value-is-selected"}
+    ]
+  }]}]
+}
+"""
+
+
+class ElementFilterTests(unittest.TestCase):
+    """A table element can restrict its rows with filters; they are recorded, not dropped."""
+
+    def _collect(self, text, name="model.sigma.yaml", extra=None):
+        import contextlib
+        import io
+
+        from agents_schema import sigma as sigma_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / name).write_text(text)
+            for other, other_text in (extra or {}).items():
+                (Path(tmp) / other).write_text(other_text)
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rows = sigma_mod._collect(sorted(Path(tmp).glob("*.sigma.yaml")), Path(tmp))
+        return rows, stderr.getvalue()
+
+    def test_the_documented_filter_example_is_recorded_with_each_filters_column_name(self):
+        import json
+
+        (_, elements, _, _), _ = self._collect(_DOCUMENTED_FILTER_EXAMPLE)
+        filters = json.loads(elements[0][6])
+
+        self.assertEqual([f["kind"] for f in filters], ["number-range", "list", "text-match"])
+        self.assertEqual([f["column"] for f in filters], ["Quantity", "Product Type", "Product Name"])
+        # everything Sigma wrote survives, including the fields that decide what a filter means
+        self.assertEqual((filters[0]["min"], filters[0]["max"]), (4, 10))
+        self.assertEqual((filters[1]["mode"], filters[1]["values"]), ("include", ["Music"]))
+        self.assertEqual((filters[2]["mode"], filters[2]["value"], filters[2]["case"]), ("contains", "Geek Squad Certified", "insensitive"))
+        self.assertEqual(filters[0]["columnId"], "inode-PSC2/QUANTITY")
+
+    def test_an_element_without_filters_has_none(self):
+        for body in ("", ', "filters": []', ', "filters": null'):
+            with self.subTest(body=body):
+                text = (
+                    '{"name": "m", "pages": [{"name": "p", "elements": [{"id": "e", "kind": "table", '
+                    '"source": {"connectionId": "c", "path": ["DB", "S", "T"]}, "columns": []' + body + "}]}]}"
+                )
+                (_, elements, _, _), _ = self._collect(text)
+                self.assertIsNone(elements[0][6])
+
+    def test_a_filter_on_a_column_that_cannot_be_resolved_is_kept_with_no_column_name(self):
+        import json
+
+        text = (
+            '{"name": "m", "pages": [{"name": "p", "elements": [{"id": "e", "kind": "table", '
+            '"source": {"connectionId": "c", "path": ["DB", "S", "T"]}, "columns": [], '
+            '"filters": [{"id": "f", "columnId": "unknown-id", "kind": "list", "values": ["x"]}]}]}]}'
+        )
+        (_, elements, _, _), _ = self._collect(text)
+        (only,) = json.loads(elements[0][6])
+        self.assertIsNone(only["column"])
+        self.assertEqual(only["columnId"], "unknown-id")
+
+    def test_dates_in_filters_do_not_break_serialization(self):
+        text = (
+            "name: m\npages:\n- name: p\n  elements:\n  - id: e\n    kind: table\n"
+            "    source: {connectionId: c, path: [DB, S, T]}\n    columns: []\n"
+            "    filters:\n    - {id: f, columnId: x, kind: date-range, min: 2024-01-01, max: 2024-12-31}\n"
+        )
+        (_, elements, _, _), _ = self._collect(text)
+        self.assertIn("2024-01-01", elements[0][6])
+
+    def test_malformed_filters_fail_with_the_file_and_element_named(self):
+        for bad in ('"filters": "status = completed"', '"filters": ["not a mapping"]', '"filters": {"kind": "list"}'):
+            with self.subTest(bad=bad):
+                text = (
+                    '{"name": "m", "pages": [{"name": "p", "elements": [{"id": "e", "name": "Orders", "kind": "table", '
+                    '"source": {"connectionId": "c", "path": ["DB", "S", "T"]}, "columns": [], ' + bad + "}]}]}"
+                )
+                with self.assertRaisesRegex(ValueError, r"model\.sigma\.yaml: element 'Orders': filters must be a list of mappings"):
+                    self._collect(text)
+
+    def test_a_second_element_on_an_already_ingested_table_is_skipped_with_a_warning(self):
+        text = (
+            '{"name": "m", "pages": [{"name": "p", "elements": ['
+            '{"id": "e1", "name": "Completed Orders", "kind": "table", "source": {"connectionId": "c", "path": ["DB", "S", "ORDERS"]}, '
+            '"columns": [], "filters": [{"id": "f", "columnId": "x", "kind": "list", "values": ["completed"]}]}, '
+            '{"id": "e2", "name": "Canceled Orders", "kind": "table", "source": {"connectionId": "c", "path": ["DB", "S", "ORDERS"]}, '
+            '"columns": [], "filters": [{"id": "g", "columnId": "x", "kind": "list", "values": ["canceled"]}]}]}]}'
+        )
+        (_, elements, _, _), stderr = self._collect(text)
+
+        self.assertEqual([e[3] for e in elements], ["Completed Orders"])  # the first one is kept, as before
+        self.assertIn("completed", elements[0][6])
+        self.assertRegex(stderr, r"skipped element 'Canceled Orders' on DB\.S\.ORDERS")
+
+    def test_filters_do_not_change_which_metrics_are_ingested(self):
+        (_, elements, _, metrics), _ = self._collect(
+            _DOCUMENTED_FILTER_EXAMPLE.replace('"filters": [', '"metrics": [{"id": "m1", "name": "Total", "formula": "Sum([T/Quantity])"}], "filters": [', 1)
+        )
+        self.assertEqual([m[1] for m in metrics], ["Total"])
+        self.assertIsNotNone(elements[0][6])
+
+
 class SigmaRunConnectorTests(unittest.TestCase):
     def test_run_upserts_root_before_source_tables(self):
         dest = FakeDestination()
 
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "model.sigma.yaml").write_text(_FIXTURE_YAML)
-            cfg = {"metadata_connection": {"path": tmp}}
+            cfg = {"warehouse": {"type": "snowflake"}, "metadata_connection": {"path": tmp}}
             with (
                 patch("agents_schema.sigma.open_destination", return_value=DestinationContext(dest)),
+                patch("agents_schema.sigma.publish_builtin_skill") as publish,
                 patch("builtins.print"),
             ):
                 from agents_schema import sigma as sigma_mod
@@ -739,6 +863,7 @@ class SigmaRunConnectorTests(unittest.TestCase):
         self.assertEqual(dest.calls[0][0], "upsert")
         self.assertEqual({row[0] for row in dest.calls[0][2]}, {"sigma"})
         self.assertEqual([call[0] for call in dest.calls[1:5]], ["replace", "replace", "replace", "replace"])
+        publish.assert_called_once_with(dest, "snowflake")
 
 
 if __name__ == "__main__":

@@ -88,8 +88,9 @@ ORDER BY provider, key;
 
 ### Built-in analyst skill
 
-The dbt, LookML, OSI, skills, and Snowflake Semantic ingestions publish a
-built-in skill matched to the destination warehouse:
+Every ingestion command (`dbt`, `looker`, `omni`, `osi`, `sigma`, `skills`, and `snowflake-semantic`)
+publishes one built-in skill on each run, matched to the destination warehouse, so a warehouse that only
+runs one source still receives the guidance for its tables:
 
 ```
 provider = skills
@@ -603,9 +604,16 @@ The following formula patterns are **excluded** because they do not map cleanly 
 
 Metrics using these patterns are silently skipped during ingestion and will not appear in `AGENTS.SIGMA_METRIC`. Agents querying that table will only see metrics that have a direct SQL aggregate equivalent.
 
-#### Element filters are not ingested
+#### Element filters
 
-A Sigma table element can filter its warehouse table (for example, to completed orders only). The ingestion records the table path (`source_path`) and the metric formula but not those filters, so a metric computed from `AGENTS.SIGMA_METRIC` against `source_path` can include rows that Sigma excludes and return a different value than Sigma does. Consumers should flag this when they report a Sigma metric.
+A Sigma table element can restrict its rows with filters (for example, to completed orders only). A metric computed from `AGENTS.SIGMA_METRIC` against `source_path` without them can include rows that Sigma excludes and return a different value than Sigma does, so the ingestion records them in `AGENTS.SIGMA_ELEMENT.filters`.
+
+- **Format.** `filters` is JSON text holding the element's `filters` array, a list of filter objects. Each filter is kept exactly as Sigma wrote it (`id`, `columnId`, `kind`, and the fields for that kind), with one field added: `column`, the name of the filtered column as it appears in `AGENTS.SIGMA_COLUMN.name` (`null` when `columnId` matches none of the element's columns). Filters of every `kind` are stored unchanged and none is translated to SQL.
+- **Kinds shown in Sigma's documentation.** `list` (`mode` and `values`: include or exclude the listed values), `number-range` (`min` and `max`, bounds included), and `text-match` (`mode`, `value`, and `case`). Sigma also has date-range and Top N filters; their fields are stored as written. `includeNulls` records how nulls are treated.
+- **Empty.** An element with no filters, or an empty `filters` list, has `filters = NULL`.
+- **Malformed.** A `filters` value that is not a list of mappings fails the run with the file and element named.
+
+Sigma's documentation describes a metric as a reusable aggregate over an element's data and does not spell out how element filters apply to it. Treat the filters as part of the element's definition, and flag a Sigma metric that was computed without a filter you could not apply.
 
 ### `AGENTS.SIGMA_DATA_MODEL`
 
@@ -628,7 +636,7 @@ CREATE OR REPLACE TABLE AGENTS.SIGMA_DATA_MODEL (
 
 ### `AGENTS.SIGMA_ELEMENT`
 
-One row per `kind: table` element across all pages in all ingested data models. `source_path` is unique — when two data models reference the same warehouse table, the first file alphabetically wins and that element's columns and metrics are used.
+One row per `kind: table` element across all pages in all ingested data models. `source_path` is unique — when two elements reference the same warehouse table, the first one (in file order) wins and its columns, metrics, and filters are used. A later element on an already-ingested table is skipped, and the ingestion prints a warning that names it.
 
 ```sql
 CREATE OR REPLACE TABLE AGENTS.SIGMA_ELEMENT (
@@ -638,6 +646,7 @@ CREATE OR REPLACE TABLE AGENTS.SIGMA_ELEMENT (
   element_name  VARCHAR,
   connection_id VARCHAR,
   description   TEXT,
+  filters       TEXT,
   PRIMARY KEY (source_path)
 );
 ```
@@ -650,6 +659,7 @@ CREATE OR REPLACE TABLE AGENTS.SIGMA_ELEMENT (
 | `element_name` | Element `name` (user-readable label in Sigma). |
 | `connection_id` | Element `source.connectionId`. |
 | `description` | Element `description`, when present. |
+| `filters` | The element's `filters`, as JSON text, or `NULL` when it has none. See [Element filters](#element-filters). |
 
 ### `AGENTS.SIGMA_COLUMN`
 
@@ -945,7 +955,7 @@ The following provider names are reserved:
 | `AGENTS.OSI_METRIC` | OSI | OSI metrics |
 | `AGENTS.OSI_RELATIONSHIP` | OSI | OSI relationships between datasets |
 | `AGENTS.SIGMA_DATA_MODEL` | Sigma | One row per Sigma data model YAML file |
-| `AGENTS.SIGMA_ELEMENT` | Sigma | Sigma table elements with warehouse source path and page context |
+| `AGENTS.SIGMA_ELEMENT` | Sigma | Sigma table elements with warehouse source path, page context, and filters |
 | `AGENTS.SIGMA_COLUMN` | Sigma | Sigma element columns with direct/computed kind |
 | `AGENTS.SIGMA_METRIC` | Sigma | Sigma element metrics (simple SQL aggregates only) |
 

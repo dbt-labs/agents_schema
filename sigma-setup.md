@@ -186,7 +186,7 @@ repository.
 The workflow writes:
 
 - `AGENTS.SIGMA_DATA_MODEL`
-- `AGENTS.SIGMA_ELEMENT`
+- `AGENTS.SIGMA_ELEMENT` (including each element's filters)
 - `AGENTS.SIGMA_COLUMN`
 - `AGENTS.SIGMA_METRIC`
 
