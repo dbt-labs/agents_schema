@@ -28,7 +28,7 @@ The canonical spelling of every delivered object is uppercase: the `AGENTS` sche
 
 `AGENTS.ROOT` is the intended provider registry for the Agents Schema. It gives generic consumers one place to discover which providers have published metadata, how to use their tables, and which warehouse-delivered skills are available.
 
-The current dbt, LookML, OSI, and skills ingestion workflows upsert their own provider rows into `AGENTS.ROOT` and write the source-specific tables documented below. Each workflow preserves `ROOT` rows from other providers.
+Each ingestion workflow upserts its provider's registry rows in `AGENTS.ROOT`. Workflows that publish skills also keep those skill rows in sync by provider and key: a skill removed from its directory is removed, and the publisher's other rows are left alone (see [Source: Skills](#source-skills)). See [Delivered Source Tables](#delivered-source-tables) for the tables owned by each source.
 
 ```sql
 CREATE TABLE AGENTS.ROOT (
@@ -88,8 +88,8 @@ ORDER BY provider, key;
 
 ### Built-in analyst skill
 
-The `agents-schema` CLI publishes one built-in skill on every run, matched to the destination
-warehouse:
+The dbt, LookML, OSI, skills, and Snowflake Semantic ingestions publish a
+built-in skill matched to the destination warehouse:
 
 ```
 provider = skills
@@ -97,9 +97,8 @@ key      = skill/agents-schema-analyst
 content  = the agents-schema-analyst skill body for the active destination
 ```
 
-Because the key is fixed and only the destination-matched body is written, switching destinations
-replaces the body rather than adding rows. Snowflake destinations receive the Snowflake variant,
-Databricks the Databricks variant, and BigQuery the BigQuery variant.
+Each publish upserts the destination-specific body at the fixed provider and key.
+Variants are available for Snowflake, Databricks, BigQuery, and ClickHouse.
 
 ### Example rows
 
@@ -139,19 +138,19 @@ acme_corp  costs                     # Query Costs\nUse this before running expe
 
 ## Delivered Source Tables
 
-The current package delivers one table family per metadata source:
+The package delivers these tables for each metadata source:
 
 | Source | Tables |
 |---|---|
 | dbt | `AGENTS.DBT_MODEL`, `AGENTS.DBT_COLUMN`, `AGENTS.DBT_DEPENDENCY` |
 | LookML | `AGENTS.LOOKML_VIEW`, `AGENTS.LOOKML_DIMENSION`, `AGENTS.LOOKML_MEASURE`, `AGENTS.LOOKML_EXPLORE` |
 | Omni | `AGENTS.OMNI_VIEW`, `AGENTS.OMNI_DIMENSION`, `AGENTS.OMNI_MEASURE`, `AGENTS.OMNI_TOPIC`, `AGENTS.OMNI_TOPIC_JOIN` |
-| OSI | `AGENTS.OSI_DATASET`, `AGENTS.OSI_FIELD`, `AGENTS.OSI_METRIC`, `AGENTS.OSI_RELATIONSHIP` |
+| OSI | `AGENTS.OSI_MODEL`, `AGENTS.OSI_DATASET`, `AGENTS.OSI_FIELD`, `AGENTS.OSI_METRIC`, `AGENTS.OSI_RELATIONSHIP` |
 | Sigma | `AGENTS.SIGMA_DATA_MODEL`, `AGENTS.SIGMA_ELEMENT`, `AGENTS.SIGMA_COLUMN`, `AGENTS.SIGMA_METRIC` |
 | Skills | `AGENTS.SKILL_USE` |
-| Snowflake Semantic | `AGENTS.ROOT` only (pointer rows; no additional tables) |
+| Snowflake Semantic | Pointer rows in `AGENTS.ROOT` |
 
-Each ingestion replaces its own table family with `CREATE OR REPLACE TABLE` and then inserts the rows parsed from the source metadata. The skills ingestion is the exception: it shares `AGENTS.ROOT` and `AGENTS.SKILL_USE` with other publishers, so it reconciles only its own provider's rows (see [Source: Skills](#source-skills)).
+Table-producing ingestions replace their own table families and insert the rows parsed from source metadata. The skills ingestion is the exception: it shares `AGENTS.ROOT` and `AGENTS.SKILL_USE` with other publishers, so it reconciles only its own provider's rows (see [Source: Skills](#source-skills)).
 
 ---
 
@@ -838,7 +837,7 @@ CREATE OR REPLACE TABLE AGENTS.OMNI_TOPIC_JOIN (
 
 ## Source: Snowflake Semantic
 
-The Snowflake Semantic ingestion publishes pointer rows into `AGENTS.ROOT` for one or more named native Snowflake semantic views. It does not create additional `AGENTS.*` tables — the semantic definition (dimensions, metrics, relationships, and query behavior) lives in Snowflake itself and should be inspected there.
+The Snowflake Semantic ingestion publishes pointer rows into `AGENTS.ROOT` for one or more named native Snowflake semantic views. The semantic definition (dimensions, metrics, relationships, and query behavior) lives in Snowflake. The ingestion also publishes the destination-matched built-in analyst skill under the `skills` provider.
 
 Each semantic view produces one row in `AGENTS.ROOT` under provider `snowflake_semantic`. The key convention is `semantic_view/<fully_qualified_name>`. A view removed from the configured list has its pointer row removed on the next run; the overview row is not affected. Every run is authoritative for the whole `semantic_view/` slice, so list all views in one invocation: a second invocation with a different `--semantic-view` removes the first one's pointers. At least one `--semantic-view` is required, so the last pointer cannot be removed by a sync; delete it yourself:
 
@@ -896,7 +895,7 @@ Agents Schema tables can be populated in several ways:
 - **Scheduled workflows** that periodically refresh metadata from source systems or repositories
 - **Platform engineering jobs** that maintain user-published provider tables for internal metadata, skills, query recipes, or operational context
 
-This repository currently provides source-specific GitHub reusable workflows for dbt, LookML, OSI, and skills ingestion. Those workflows are one implementation path, not a requirement that all Agents Schema metadata be produced through GitHub Actions.
+This repository currently provides source-specific GitHub reusable workflows for dbt, LookML, Omni, OSI, Sigma, skills, and Snowflake Semantic ingestion. Those workflows are one implementation path, not a requirement that all Agents Schema metadata be produced through GitHub Actions.
 
 Each source ingestion owns its table family and may replace those tables on each run. Consumers should treat these tables as generated metadata, not as hand-edited state.
 
@@ -940,6 +939,7 @@ The following provider names are reserved:
 | `AGENTS.OMNI_MEASURE` | Omni | Omni measures with aggregate type and SQL |
 | `AGENTS.OMNI_TOPIC` | Omni | Omni topics with base view, labels, and AI context |
 | `AGENTS.OMNI_TOPIC_JOIN` | Omni | Join edges between views within an Omni topic |
+| `AGENTS.OSI_MODEL` | OSI | OSI semantic models |
 | `AGENTS.OSI_DATASET` | OSI | OSI datasets and dataset-level context |
 | `AGENTS.OSI_FIELD` | OSI | OSI dataset fields |
 | `AGENTS.OSI_METRIC` | OSI | OSI metrics |
@@ -949,4 +949,4 @@ The following provider names are reserved:
 | `AGENTS.SIGMA_COLUMN` | Sigma | Sigma element columns with direct/computed kind |
 | `AGENTS.SIGMA_METRIC` | Sigma | Sigma element metrics (simple SQL aggregates only) |
 
-Snowflake Semantic writes only to `AGENTS.ROOT` under provider `snowflake_semantic` — one overview row and one `semantic_view/<name>` pointer row per configured view. See [Source: Snowflake Semantic](#source-snowflake-semantic).
+The `snowflake_semantic` provider publishes one overview row and one `semantic_view/<name>` pointer row per configured view in `AGENTS.ROOT`. See [Source: Snowflake Semantic](#source-snowflake-semantic).
