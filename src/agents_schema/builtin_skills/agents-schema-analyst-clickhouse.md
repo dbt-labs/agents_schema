@@ -93,6 +93,11 @@ that instruction in `AGENTS.*` and follow it — not to guess a formula, table, 
    `ORDER_ID`); confirm the real column with a focused `SELECT * FROM <source_path> LIMIT 1`, and if you cannot tell
    which column it is, say so instead of guessing. The formula of a `computed` Sigma column (`kind = 'computed'`) is
    Sigma syntax, not SQL — never copy it into a query.
+   Sigma's `Count` and `CountDistinct` skip empty strings as well as NULLs, but plain SQL counts empty strings:
+   for a text column use `COUNT(NULLIF(col, ''))` and `COUNT(DISTINCT NULLIF(col, ''))` (not for numeric columns).
+   Agents Schema does not record the filters applied to a Sigma element (for example, only completed orders), so a
+   metric computed from `source_path` can include rows that Sigma excludes. Say so alongside the number instead of
+   presenting it as Sigma's own figure.
    Dialect notes: use `dateDiff('unit', a, b)`, `toStartOfMonth(...)` for date math; string
    concat is `||` or `concat()`. On ClickHouse 25.3+ the `meta` columns are native JSON with
    direct path access (`meta.owner`); on older servers they are `String` holding JSON text, so

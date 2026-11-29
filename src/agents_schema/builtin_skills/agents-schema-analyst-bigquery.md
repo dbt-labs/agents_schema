@@ -89,6 +89,11 @@ SQLEOF
    `` SELECT column_name FROM `<project_id>.<dataset>`.INFORMATION_SCHEMA.COLUMNS WHERE table_name = '<table>' ``, with the
    project, dataset and table taken from `source_path`. If you cannot tell which column it is, say so instead of guessing. The formula of a `computed` Sigma column (`kind = 'computed'`) is
    Sigma syntax, not SQL — never copy it into a query.
+   Sigma's `Count` and `CountDistinct` skip empty strings as well as NULLs, but plain SQL counts empty strings:
+   for a text column use `COUNT(NULLIF(col, ''))` and `COUNT(DISTINCT NULLIF(col, ''))` (not for numeric columns).
+   Agents Schema does not record the filters applied to a Sigma element (for example, only completed orders), so a
+   metric computed from `source_path` can include rows that Sigma excludes. Say so alongside the number instead of
+   presenting it as Sigma's own figure.
 
 5. **Pick the time grain from metadata.** Use the time dimension the metadata marks
    (`osi_field.is_time_dimension`, or a LookML `dimension_group`). For "current"/snapshot

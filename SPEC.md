@@ -581,6 +581,10 @@ The following formula patterns are **excluded** because they do not map cleanly 
 
 Metrics using these patterns are silently skipped during ingestion and will not appear in `AGENTS.SIGMA_METRIC`. Agents querying that table will only see metrics that have a direct SQL aggregate equivalent.
 
+#### Element filters are not ingested
+
+A Sigma table element can filter its warehouse table (for example, to completed orders only). The ingestion records the table path (`source_path`) and the metric formula but not those filters, so a metric computed from `AGENTS.SIGMA_METRIC` against `source_path` can include rows that Sigma excludes and return a different value than Sigma does. Consumers should flag this when they report a Sigma metric.
+
 ### `AGENTS.SIGMA_DATA_MODEL`
 
 One row per `.sigma.yaml` file. Each file contains one Sigma data model.
