@@ -91,8 +91,8 @@ that instruction in the `AGENTS` schema and follow it — not to guess a formula
    `SELECT variant_get(e, '$.expression', 'string') AS expr FROM AGENTS.OSI_METRIC m LATERAL VIEW explode(cast(m.expressions AS ARRAY<VARIANT>)) x AS e WHERE variant_get(e, '$.dialect', 'string') = 'DATABRICKS'`
    (a correlated subquery over `expressions` is not supported, so use `LATERAL VIEW`). For LookML `sql`: `${TABLE}.col` → `col`;
    `${other_field}` → look that field up and substitute recursively; `{% if %}…{% else %} X {% endif %}`
-   → use the `{% else %}` branch. For Omni `sql`: the value is a quoted column reference
-   (e.g. `'"AMOUNT"'`) — strip the outer quotes and use the inner identifier directly.
+   → use the `{% else %}` branch. For Omni `sql`, resolve any Omni field references in the expression.
+   Preserve identifier spelling and use the warehouse's quoting rules.
    For Sigma `formula`: a metric such as `Sum([ORDERS/Amount])` is one aggregation (`Sum`, `Avg`, `Count`,
    `CountDistinct`, `Min`, `Max`) of one column, to run against the table in `source_path`. The bracketed name is Sigma's
    display name for the column, which can differ from the warehouse column's name (for example `Order Id` for
