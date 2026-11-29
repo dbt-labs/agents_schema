@@ -202,7 +202,8 @@ jobs:
 ```
 
 - `dbt-profile-name` selects the profile. `dbt-target` is optional: it defaults to the profile's
-  `target`, or to its only output.
+  `target`. If the profile sets no `target`, dbt looks for an output named `default`, so set one of
+  them.
 - The adapter package is chosen from the target's `type`: `bigquery` uses `dbt-bigquery`, `clickhouse`
   uses `dbt-clickhouse`, `databricks` uses `dbt-databricks`, and `snowflake` uses `dbt-snowflake`. Any
   other type is rejected.
