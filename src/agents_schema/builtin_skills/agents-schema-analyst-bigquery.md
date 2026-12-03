@@ -100,6 +100,7 @@ SQLEOF
    those as JSON text (`NULL` when there are none). Each filter has a `column` (a `SIGMA_COLUMN.name`), a `kind`, and
    the fields for that kind: `list` (`mode`, `values`), `number-range` (`min`, `max`), `text-match` (`mode`, `value`,
    `case`). Read `filters` before computing a Sigma metric and apply the ones you understand in the `WHERE` clause.
+   Honor `includeNulls` when translating Sigma filters into SQL.
    If a filter is of another kind, or you cannot tell what it does, compute the number without it and say that
    Sigma's own figure may differ.
 
