@@ -1,15 +1,19 @@
 """Sigma connector: writes AGENTS.SIGMA_* from Sigma data model YAML files."""
 from __future__ import annotations
 
+import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from .config import warehouse_type
 from .inputs import parse_input
 from .destinations import Column, Destination, TableSchema, open_destination
 from .root import upsert_provider_root
+from .skills import publish_builtin_skill
 
 __all__ = ["run"]
 
@@ -31,6 +35,7 @@ SIGMA_ELEMENT = TableSchema(
         Column("element_name", "varchar"),
         Column("connection_id", "varchar"),
         Column("description", "text"),
+        Column("filters", "text"),
     ),
     primary_key=("source_path",),
 )
@@ -70,6 +75,7 @@ def run(cfg: dict) -> None:
         upsert_provider_root(dest, "sigma")
         _create_tables(dest)
         _write(dest, rows)
+        publish_builtin_skill(dest, warehouse_type(cfg))
 
 
 def _load_sigma_files(sigma_dir: Path) -> list[Path]:
@@ -118,10 +124,24 @@ def _collect(files: list[Path], sigma_dir: Path) -> tuple[list, list, list, list
 
                 src = element.get("source")
                 src_path = _source_path(src)
-                if not src_path or src_path in seen_element_paths:
+                if not src_path:
+                    continue
+                if src_path in seen_element_paths:
+                    # One element per warehouse table is kept (the first, in file order). The skipped element's
+                    # columns, metrics and filters are not ingested, so say so instead of dropping it silently.
+                    print(
+                        f"  sigma: warning: {rel_path}: skipped element {element.get('name') or element.get('id')!r} on "
+                        f"{src_path}; an earlier element on the same table was already ingested",
+                        file=sys.stderr,
+                    )
                     continue
                 seen_element_paths.add(src_path)
 
+                columns_by_id = {
+                    col["id"]: name
+                    for col in element.get("columns", [])
+                    if col.get("id") and (name := _col_display_name(col))
+                }
                 elements.append((
                     src_path,
                     rel_path,
@@ -129,6 +149,7 @@ def _collect(files: list[Path], sigma_dir: Path) -> tuple[list, list, list, list
                     element.get("name"),
                     src.get("connectionId"),
                     element.get("description"),
+                    _element_filters(element, columns_by_id, rel_path),
                 ))
 
                 for col in element.get("columns", []):
@@ -176,6 +197,23 @@ def _write(dest: Destination, rows: tuple[list, list, list, list]) -> None:
         f"  sigma:    {len(data_models)} data models, {len(elements)} elements, "
         f"{len(columns)} columns, {len(metrics)} metrics"
     )
+
+
+def _element_filters(element: dict, columns_by_id: dict[str, str], rel_path: str) -> str | None:
+    """The filters applied to a table element, as JSON text, or None when it has none.
+
+    Sigma restricts an element's rows with `filters` (list, number-range, text-match, ...). They are kept as
+    Sigma wrote them, so no information is lost, with the filtered column's name added as `column` because a
+    filter refers to its column by id.
+    """
+    filters = element.get("filters")
+    if filters is None or filters == []:
+        return None
+    where = f"{rel_path}: element {element.get('name') or element.get('id')!r}"
+    if not isinstance(filters, list) or not all(isinstance(f, dict) for f in filters):
+        raise ValueError(f"{where}: filters must be a list of mappings, got {type(filters).__name__}")
+    resolved = [{**f, "column": columns_by_id.get(f.get("columnId"))} if "column" not in f else f for f in filters]
+    return json.dumps(resolved, ensure_ascii=False, default=str)
 
 
 def _source_path(source: dict[str, Any] | None) -> str | None:
