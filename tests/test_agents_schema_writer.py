@@ -429,7 +429,7 @@ class ClickHouseAgentsSchemaWriterTests(unittest.TestCase):
         self.assertEqual(sqls[1], f"CREATE DATABASE IF NOT EXISTS `{AGENTS_SCHEMA}`")
         create_sql = sqls[2]
         self.assertIn(
-            f"CREATE OR REPLACE TABLE `{AGENTS_SCHEMA}`.`{DBT_MODEL.base_name}`",
+            f"CREATE OR REPLACE TABLE `{AGENTS_SCHEMA}`.`{DBT_MODEL.name}`",
             create_sql,
         )
         self.assertIn("`unique_id` String", create_sql)
@@ -454,7 +454,7 @@ class ClickHouseAgentsSchemaWriterTests(unittest.TestCase):
         self.assertEqual(len(delete_calls), 1)
         _, delete_sql, delete_settings, delete_params = delete_calls[0]
         self.assertIn(
-            f"DELETE FROM `{AGENTS_SCHEMA}`.`{DBT_MODEL.base_name}`",
+            f"DELETE FROM `{AGENTS_SCHEMA}`.`{DBT_MODEL.name}`",
             delete_sql,
         )
         self.assertIn("`unique_id` IN {keys:Array(String)}", delete_sql)
@@ -464,7 +464,7 @@ class ClickHouseAgentsSchemaWriterTests(unittest.TestCase):
         insert_calls = [call for call in calls if call[0] == "insert"]
         self.assertEqual(len(insert_calls), 1)
         _, table, data, column_names, database = insert_calls[0]
-        self.assertEqual((database, table), (AGENTS_SCHEMA, DBT_MODEL.base_name))
+        self.assertEqual((database, table), (AGENTS_SCHEMA, DBT_MODEL.name))
         self.assertEqual(column_names[0], "unique_id")
         self.assertEqual(data[1][7], ["mart"])
         self.assertEqual(data[0][8], "{}")
@@ -511,7 +511,7 @@ class ClickHouseAgentsSchemaWriterTests(unittest.TestCase):
         self.assertIn(
             (
                 "command",
-                f"TRUNCATE TABLE `{AGENTS_SCHEMA}`.`{DBT_MODEL.base_name}`",
+                f"TRUNCATE TABLE `{AGENTS_SCHEMA}`.`{DBT_MODEL.name}`",
                 None,
                 None,
             ),

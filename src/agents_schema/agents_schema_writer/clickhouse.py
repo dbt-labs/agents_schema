@@ -90,7 +90,7 @@ class ClickHouseAgentsSchemaWriter(AgentsSchemaWriter):
         data = [self._row_values(table, row) for row in rows]
         for batch in batched(data, INSERT_BATCH_SIZE):
             self._client.insert(
-                table.base_name,
+                table.name,
                 list(batch),
                 column_names=column_names,
                 database=AGENTS_SCHEMA,
@@ -238,10 +238,10 @@ class ClickHouseAgentsSchemaWriter(AgentsSchemaWriter):
         )
 
     def _table_ref(self, table: TableSchema) -> str:
-        return f"{self._identifier(AGENTS_SCHEMA)}.{self._identifier(table.base_name)}"
+        return f"{self._identifier(AGENTS_SCHEMA)}.{self._identifier(table.name)}"
 
     def _validate_identifiers(self, table: TableSchema) -> None:
-        self._identifier(table.base_name)
+        self._identifier(table.name)
         for column in table.columns:
             self._identifier(column.name)
 

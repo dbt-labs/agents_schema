@@ -211,7 +211,7 @@ def _create_table_statement_sql(prefix: str, table: TableSchema, schema: str) ->
 
 
 def _table_name(table: TableSchema, schema: str) -> str:
-    return f"{schema}.{_identifier(table.base_name)}"
+    return f"{schema}.{_identifier(table.name)}"
 
 
 def _identifier(identifier: str) -> str:

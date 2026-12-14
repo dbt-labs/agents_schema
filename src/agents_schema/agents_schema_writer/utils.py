@@ -59,7 +59,7 @@ def check_rows_in_scope(table: TableSchema, rows: list[tuple[Any, ...]], scope: 
             actual = row[names.index(column)]
             inside = actual == value if kind == "eq" else isinstance(actual, str) and actual.startswith(value)
             if not inside:
-                raise ConfigError(f"{table.base_name}: row {row[:2]} is outside the reconcile scope ({column} {kind} {value!r})")
+                raise ConfigError(f"{table.name}: row {row[:2]} is outside the reconcile scope ({column} {kind} {value!r})")
 
 
 def rows_json_for_table(table: TableSchema, rows: Iterable[tuple[Any, ...]]) -> list[dict[str, Any]]:

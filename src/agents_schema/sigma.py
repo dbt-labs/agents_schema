@@ -18,7 +18,7 @@ from .skills import publish_builtin_skill
 __all__ = ["run"]
 
 SIGMA_DATA_MODEL = TableSchema(
-    "AGENTS.SIGMA_DATA_MODEL",
+    "SIGMA_DATA_MODEL",
     (
         Column("source_file", "varchar", nullable=False),
         Column("name", "varchar"),
@@ -27,7 +27,7 @@ SIGMA_DATA_MODEL = TableSchema(
     primary_key=("source_file",),
 )
 SIGMA_ELEMENT = TableSchema(
-    "AGENTS.SIGMA_ELEMENT",
+    "SIGMA_ELEMENT",
     (
         Column("source_path", "varchar", nullable=False),
         Column("source_file", "varchar", nullable=False),
@@ -40,7 +40,7 @@ SIGMA_ELEMENT = TableSchema(
     primary_key=("source_path",),
 )
 SIGMA_COLUMN = TableSchema(
-    "AGENTS.SIGMA_COLUMN",
+    "SIGMA_COLUMN",
     (
         Column("source_path", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),
@@ -51,7 +51,7 @@ SIGMA_COLUMN = TableSchema(
     primary_key=("source_path", "name"),
 )
 SIGMA_METRIC = TableSchema(
-    "AGENTS.SIGMA_METRIC",
+    "SIGMA_METRIC",
     (
         Column("source_path", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),

@@ -93,7 +93,7 @@ class DatabricksAgentsSchemaWriter(AgentsSchemaWriter):
             cursor.execute(sql)
 
     def _table_ref(self, table: TableSchema) -> str:
-        return f"{self._identifier(AGENTS_SCHEMA)}.{self._identifier(table.base_name)}"
+        return f"{self._identifier(AGENTS_SCHEMA)}.{self._identifier(table.name)}"
 
     def _identifier(self, identifier: str) -> str:
         if not DATABRICKS_IDENTIFIER_RE.fullmatch(identifier):

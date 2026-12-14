@@ -12,19 +12,19 @@ class FakeDestination:
         self.calls = []
 
     def upsert_rows(self, table, rows):
-        self.calls.append(("upsert", table.name, list(rows)))
+        self.calls.append(("upsert", table.qualified_name, list(rows)))
 
     def replace_table(self, table):
-        self.calls.append(("replace", table.name))
+        self.calls.append(("replace", table.qualified_name))
 
     def insert_rows(self, table, rows):
-        self.calls.append(("insert", table.name, list(rows)))
+        self.calls.append(("insert", table.qualified_name, list(rows)))
 
     def delete_rows(self, table, key_columns, rows):
-        self.calls.append(("delete", table.name, key_columns, list(rows)))
+        self.calls.append(("delete", table.qualified_name, key_columns, list(rows)))
 
     def reconcile_rows(self, table, rows, scope=None):
-        self.calls.append(("reconcile", table.name, list(rows), scope))
+        self.calls.append(("reconcile", table.qualified_name, list(rows), scope))
 
 
 class DestinationContext:

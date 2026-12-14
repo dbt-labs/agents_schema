@@ -34,7 +34,7 @@ __all__ = ["run"]
 # custom_extensions are lists of objects, unique_keys is a list of lists). BigQuery stores them as
 # native JSON; other destinations store them as they did before. "array" columns are string lists.
 OSI_MODEL = TableSchema(
-    "AGENTS.OSI_MODEL",
+    "OSI_MODEL",
     (
         Column("name", "varchar", nullable=False),
         Column("version", "varchar"),
@@ -46,7 +46,7 @@ OSI_MODEL = TableSchema(
     primary_key=("name",),
 )
 OSI_DATASET = TableSchema(
-    "AGENTS.OSI_DATASET",
+    "OSI_DATASET",
     (
         Column("model_name", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),
@@ -61,7 +61,7 @@ OSI_DATASET = TableSchema(
     primary_key=("model_name", "name"),
 )
 OSI_FIELD = TableSchema(
-    "AGENTS.OSI_FIELD",
+    "OSI_FIELD",
     (
         Column("dataset_name", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),
@@ -76,7 +76,7 @@ OSI_FIELD = TableSchema(
     primary_key=("dataset_name", "name"),
 )
 OSI_METRIC = TableSchema(
-    "AGENTS.OSI_METRIC",
+    "OSI_METRIC",
     (
         Column("model_name", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),
@@ -89,7 +89,7 @@ OSI_METRIC = TableSchema(
     primary_key=("model_name", "name"),
 )
 OSI_RELATIONSHIP = TableSchema(
-    "AGENTS.OSI_RELATIONSHIP",
+    "OSI_RELATIONSHIP",
     (
         Column("model_name", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),

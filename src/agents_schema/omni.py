@@ -19,7 +19,7 @@ __all__ = ["run"]
 _REF_RE = re.compile(r"#\s*Reference this view as\s+(\S+)")
 
 OMNI_VIEW = TableSchema(
-    "AGENTS.OMNI_VIEW",
+    "OMNI_VIEW",
     (
         Column("view_name", "varchar", nullable=False),
         Column("schema", "varchar"),
@@ -31,7 +31,7 @@ OMNI_VIEW = TableSchema(
     primary_key=("view_name",),
 )
 OMNI_DIMENSION = TableSchema(
-    "AGENTS.OMNI_DIMENSION",
+    "OMNI_DIMENSION",
     (
         Column("view_name", "varchar", nullable=False),
         Column("field_name", "varchar", nullable=False),
@@ -44,7 +44,7 @@ OMNI_DIMENSION = TableSchema(
     primary_key=("view_name", "field_name"),
 )
 OMNI_MEASURE = TableSchema(
-    "AGENTS.OMNI_MEASURE",
+    "OMNI_MEASURE",
     (
         Column("view_name", "varchar", nullable=False),
         Column("measure_name", "varchar", nullable=False),
@@ -56,7 +56,7 @@ OMNI_MEASURE = TableSchema(
     primary_key=("view_name", "measure_name"),
 )
 OMNI_TOPIC = TableSchema(
-    "AGENTS.OMNI_TOPIC",
+    "OMNI_TOPIC",
     (
         Column("topic_name", "varchar", nullable=False),
         Column("base_view", "varchar"),
@@ -69,7 +69,7 @@ OMNI_TOPIC = TableSchema(
     primary_key=("topic_name",),
 )
 OMNI_TOPIC_JOIN = TableSchema(
-    "AGENTS.OMNI_TOPIC_JOIN",
+    "OMNI_TOPIC_JOIN",
     (
         Column("topic_name", "varchar", nullable=False),
         Column("from_view", "varchar", nullable=False),
