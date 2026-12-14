@@ -8,9 +8,11 @@ from pathlib import Path
 
 import yaml
 
+from .config import warehouse_type
 from .inputs import parse_input
 from .destinations import Column, Destination, TableSchema, open_destination
 from .root import upsert_provider_root
+from .skills import publish_builtin_skill
 
 __all__ = ["run"]
 
@@ -90,6 +92,7 @@ def run(cfg: dict) -> None:
         upsert_provider_root(dest, "omni")
         _create_tables(dest)
         _write(dest, rows)
+        publish_builtin_skill(dest, warehouse_type(cfg))
 
 
 def _create_tables(dest: Destination) -> None:

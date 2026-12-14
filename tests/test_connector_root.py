@@ -91,11 +91,12 @@ class ConnectorRootTests(unittest.TestCase):
 
     def test_omni_run_upserts_root_before_source_tables(self):
         dest = FakeDestination()
-        cfg = {"metadata_connection": {"path": "."}}
+        cfg = {"warehouse": {"type": "snowflake"}, "metadata_connection": {"path": "."}}
 
         with (
             patch("agents_schema.omni.open_destination", return_value=DestinationContext(dest)),
             patch("agents_schema.omni._collect", return_value=omni._Rows(found=1, usable=1)),
+            patch("agents_schema.omni.publish_builtin_skill") as publish,
             patch("builtins.print"),
         ):
             omni.run(cfg)
@@ -103,6 +104,9 @@ class ConnectorRootTests(unittest.TestCase):
         self.assertEqual(dest.calls[0][0], "upsert")
         self.assertEqual({row[0] for row in dest.calls[0][2]}, {"omni"})
         self.assertEqual([call[0] for call in dest.calls[1:6]], ["replace", "replace", "replace", "replace", "replace"])
+        # every ingestion publishes the destination-matched analyst skill, so a warehouse that only runs this
+        # one still receives the guidance for its tables
+        publish.assert_called_once_with(dest, "snowflake")
 
     def test_osi_run_upserts_root_before_source_tables(self):
         dest = FakeDestination()
@@ -168,11 +172,12 @@ class ConnectorRootTests(unittest.TestCase):
 
     def test_sigma_run_upserts_root_before_source_tables(self):
         dest = FakeDestination()
-        cfg = {"metadata_connection": {"path": "."}}
+        cfg = {"warehouse": {"type": "bigquery"}, "metadata_connection": {"path": "."}}
 
         with (
             patch("agents_schema.sigma.open_destination", return_value=DestinationContext(dest)),
             patch("agents_schema.sigma._load_sigma_files", return_value=[]),
+            patch("agents_schema.sigma.publish_builtin_skill") as publish,
             patch("builtins.print"),
         ):
             sigma.run(cfg)
@@ -180,6 +185,16 @@ class ConnectorRootTests(unittest.TestCase):
         self.assertEqual(dest.calls[0][0], "upsert")
         self.assertEqual({row[0] for row in dest.calls[0][2]}, {"sigma"})
         self.assertEqual([call[0] for call in dest.calls[1:5]], ["replace", "replace", "replace", "replace"])
+        publish.assert_called_once_with(dest, "bigquery")
+
+    def test_every_ingestion_publishes_the_builtin_analyst_skill(self):
+        # Guards the set: a source added later that forgets to publish the skill leaves warehouses that only run
+        # it without the guidance. Only the modules that write source tables or pointers are checked.
+        import inspect
+
+        for module in (dbt, lookml, omni, osi, sigma, skills, snowflake_semantic):
+            with self.subTest(module=module.__name__):
+                self.assertIn("publish_builtin_skill(", inspect.getsource(module.run))
 
     def test_snowflake_semantic_run_upserts_root_overview_then_pointer_rows(self):
         dest = FakeDestination()
