@@ -126,6 +126,14 @@ def _collect(files: list[Path], sigma_dir: Path) -> tuple[list, list, list, list
                 src_path = _source_path(src)
                 if not src_path:
                     continue
+                columns_by_id = {
+                    col["id"]: name
+                    for col in element.get("columns", [])
+                    if col.get("id") and (name := _col_display_name(col))
+                }
+                # Validate before the duplicate check, so a malformed `filters` fails the run even on an element
+                # that is then skipped (the run must fail before the warehouse is touched, as documented).
+                filters = _element_filters(element, columns_by_id, rel_path)
                 if src_path in seen_element_paths:
                     # One element per warehouse table is kept (the first, in file order). The skipped element's
                     # columns, metrics and filters are not ingested, so say so instead of dropping it silently.
@@ -137,11 +145,6 @@ def _collect(files: list[Path], sigma_dir: Path) -> tuple[list, list, list, list
                     continue
                 seen_element_paths.add(src_path)
 
-                columns_by_id = {
-                    col["id"]: name
-                    for col in element.get("columns", [])
-                    if col.get("id") and (name := _col_display_name(col))
-                }
                 elements.append((
                     src_path,
                     rel_path,
@@ -149,7 +152,7 @@ def _collect(files: list[Path], sigma_dir: Path) -> tuple[list, list, list, list
                     element.get("name"),
                     src.get("connectionId"),
                     element.get("description"),
-                    _element_filters(element, columns_by_id, rel_path),
+                    filters,
                 ))
 
                 for col in element.get("columns", []):
