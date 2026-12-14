@@ -60,6 +60,8 @@ class GitHubActionsTests(unittest.TestCase):
         for path, text in sources:
             doc = yaml.safe_load(text)
             for job_name, job in doc["jobs"].items():
+                if "uses" not in job:
+                    continue  # a job with its own steps (it runs a composite action), not a reusable-workflow caller
                 match = called.search(job["uses"])
                 requested = expected_permissions((WORKFLOW_ROOT / f"{match.group(1)}.yml").read_text())
                 granted = job.get("permissions", doc.get("permissions")) or {}
@@ -71,6 +73,29 @@ class GitHubActionsTests(unittest.TestCase):
                             f"{path.name}: {job_name} must grant {scope}: {level}",
                         )
         self.assertGreater(checked, 20)
+
+    def test_documented_action_steps_use_inputs_the_actions_declare(self):
+        # The setup guides show the composite actions used directly from a job of the caller's own.
+        # Every `with:` key in those snippets must be an input the action declares, so the guide cannot
+        # drift from the action.
+        used = re.compile(r"\.github/actions/(agents-schema-[\w-]+)@")
+        checked = 0
+        for guide in sorted(REPO_ROOT.glob("*-setup.md")):
+            for block in re.findall(r"```yaml\n(.*?)```", guide.read_text(), re.S):
+                if not used.search(block):
+                    continue
+                doc = yaml.safe_load(block)
+                for job in doc["jobs"].values():
+                    for step in job.get("steps", []):
+                        match = used.search(step.get("uses", ""))
+                        if not match:
+                            continue
+                        declared = yaml.safe_load((ACTION_ROOT / match.group(1) / "action.yml").read_text())["inputs"]
+                        for key in step.get("with", {}):
+                            checked += 1
+                            with self.subTest(guide=guide.name, action=match.group(1), input=key):
+                                self.assertIn(key, declared)
+        self.assertGreater(checked, 0, "expected at least one documented direct use of a composite action")
 
     def test_reusable_workflows_use_colocated_composite_actions(self):
         workflows = sorted(WORKFLOW_ROOT.glob("agents-schema-*.yml"))
@@ -118,16 +143,25 @@ class GitHubActionsTests(unittest.TestCase):
         # Python it can find or download (3.14 on a real runner at the time of writing),
         # which is outside the 3.11-3.13 range this package declares. Pin the interpreter
         # on each step that runs uvx so the version stays deliberate and reproducible.
+        # The ingestion actions let the caller choose it with `python-version` (default 3.12,
+        # and an empty value falls back to 3.12 rather than to uv's newest); the runtime
+        # report is only called from the reusable workflows, which do not expose it.
         actions = sorted(ACTION_ROOT.glob("*/action.yml"))
 
         self.assertTrue(actions)
         for action in actions:
-            steps = yaml.safe_load(action.read_text())["runs"]["steps"]
-            uvx_steps = [s for s in steps if "uvx" in s.get("run", "")]
+            config = yaml.safe_load(action.read_text())
+            uvx_steps = [s for s in config["runs"]["steps"] if "uvx" in s.get("run", "")]
+            configurable = action.parent.name != "agents-schema-runtime"
             with self.subTest(action=action.parent.name):
                 self.assertTrue(uvx_steps)
+                if configurable:
+                    option = config["inputs"]["python-version"]
+                    self.assertEqual(option["default"], "3.12")
+                    self.assertFalse(option["required"])
+                expected = "${{ inputs.python-version || '3.12' }}" if configurable else "3.12"
                 for step in uvx_steps:
-                    self.assertEqual(step.get("env", {}).get("UV_PYTHON"), "3.12", step["name"])
+                    self.assertEqual(step.get("env", {}).get("UV_PYTHON"), expected, step["name"])
 
     def test_reusable_workflows_report_runtime_before_ingestion(self):
         workflows = sorted(WORKFLOW_ROOT.glob("agents-schema-*.yml"))

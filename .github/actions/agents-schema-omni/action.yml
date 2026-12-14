@@ -6,6 +6,10 @@ inputs:
   omni-dir:
     description: 'Path to an Omni connection directory containing *.view.yaml and *.topic.yaml files'
     required: true
+  python-version:
+    description: 'Python version uv uses to run the Agents Schema CLI (3.11 or newer)'
+    required: false
+    default: '3.12'
 runs:
   using: composite
   steps:
@@ -15,7 +19,7 @@ runs:
     - name: Run Omni ingestion
       shell: bash
       env:
-        UV_PYTHON: '3.12'
+        UV_PYTHON: ${{ inputs.python-version || '3.12' }}
         AGENTS_SCHEMA_OMNI_DIR: ${{ inputs.omni-dir }}
       run: |
         uvx --from "$GITHUB_ACTION_PATH/../../.." \
