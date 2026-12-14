@@ -75,9 +75,6 @@ class RootTests(unittest.TestCase):
         self.assertEqual({row[0] for row in rows}, {"sigma"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SpecExampleRowsTests(unittest.TestCase):
     """The SPEC's example ROOT rows must list every row the ingestions write."""
@@ -95,3 +92,7 @@ class SpecExampleRowsTests(unittest.TestCase):
             for key, content in entries:
                 expected = " ".join(f"{provider} {key} {content.replace(chr(10), chr(92) + 'n')}".split())
                 self.assertIn(expected, lines, f"SPEC example rows are missing or out of date for ({provider}, {key})")
+
+
+if __name__ == "__main__":
+    unittest.main()

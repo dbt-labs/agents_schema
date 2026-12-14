@@ -837,6 +837,16 @@ class ElementFilterTests(unittest.TestCase):
         self.assertIn("completed", elements[0][6])
         self.assertRegex(stderr, r"skipped element 'Canceled Orders' on DB\.S\.ORDERS")
 
+    def test_malformed_filters_on_a_skipped_duplicate_element_still_fail_the_run(self):
+        text = (
+            '{"name": "m", "pages": [{"name": "p", "elements": ['
+            '{"id": "e1", "name": "Completed Orders", "kind": "table", "source": {"connectionId": "c", "path": ["DB", "S", "ORDERS"]}, "columns": []}, '
+            '{"id": "e2", "name": "Canceled Orders", "kind": "table", "source": {"connectionId": "c", "path": ["DB", "S", "ORDERS"]}, '
+            '"columns": [], "filters": "status = canceled"}]}]}'
+        )
+        with self.assertRaisesRegex(ValueError, r"model\.sigma\.yaml: element 'Canceled Orders': filters must be a list of mappings"):
+            self._collect(text)
+
     def test_filters_do_not_change_which_metrics_are_ingested(self):
         (_, elements, _, metrics), _ = self._collect(
             _DOCUMENTED_FILTER_EXAMPLE.replace('"filters": [', '"metrics": [{"id": "m1", "name": "Total", "formula": "Sum([T/Quantity])"}], "filters": [', 1)
