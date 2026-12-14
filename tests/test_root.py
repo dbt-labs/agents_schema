@@ -77,3 +77,21 @@ class RootTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpecExampleRowsTests(unittest.TestCase):
+    """The SPEC's example ROOT rows must list every row the ingestions write."""
+
+    def test_spec_example_lists_every_provider_row(self):
+        from pathlib import Path
+
+        from agents_schema.root import ROOT_ENTRIES
+
+        spec = (Path(__file__).resolve().parent.parent / "SPEC.md").read_text(encoding="utf-8")
+        start = spec.index("### Example rows")
+        block = spec[start : spec.index("```", spec.index("```", start) + 3)]
+        lines = [" ".join(line.split()) for line in block.splitlines()]
+        for provider, entries in ROOT_ENTRIES.items():
+            for key, content in entries:
+                expected = " ".join(f"{provider} {key} {content.replace(chr(10), chr(92) + 'n')}".split())
+                self.assertIn(expected, lines, f"SPEC example rows are missing or out of date for ({provider}, {key})")

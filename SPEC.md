@@ -103,35 +103,42 @@ Variants are available for Snowflake, Databricks, BigQuery, and ClickHouse.
 ### Example rows
 
 ```
-provider   key                       content
----------  ------------------------  ------------------------------------------------
-dbt        overview                  # dbt\nTransformation metadata from manifest.json.
-dbt        model                     One row per dbt model. See AGENTS.DBT_MODEL.
-dbt        dependency                Direct dbt DAG edges. See AGENTS.DBT_DEPENDENCY.
-lookml     overview                  # LookML\nSemantic metadata parsed from LookML files.
-lookml     view                      One row per LookML view. See AGENTS.LOOKML_VIEW.
-lookml     explore                   One row per LookML explore. See AGENTS.LOOKML_EXPLORE.
-omni       overview                  # Omni\nSemantic metadata parsed from Omni YAML files.
-omni       view                      One row per Omni view. See AGENTS.OMNI_VIEW.
-omni       dimension                 One row per Omni dimension. See AGENTS.OMNI_DIMENSION.
-omni       measure                   One row per Omni measure. See AGENTS.OMNI_MEASURE.
-omni       topic                     One row per Omni topic. See AGENTS.OMNI_TOPIC.
-omni       topic_join                One row per join edge within a topic. See AGENTS.OMNI_TOPIC_JOIN.
-osi        overview                  # OSI\nOpen Semantic Interchange metadata. The canonical semantic-layer source.
-osi        model                     One row per OSI semantic model. See AGENTS.OSI_MODEL.
-osi        dataset                   One row per OSI dataset. See AGENTS.OSI_DATASET.
-osi        metric                    One row per OSI metric. See AGENTS.OSI_METRIC.
-sigma      overview                  # Sigma\nSemantic metadata from Sigma data model YAML.
-sigma      data_model                One row per Sigma data model YAML file. See AGENTS.SIGMA_DATA_MODEL.
-sigma      element                   One row per Sigma table element. See AGENTS.SIGMA_ELEMENT.
-sigma      column                    One row per column in a Sigma table element. See AGENTS.SIGMA_COLUMN.
-sigma      metric                    One row per metric in a Sigma table element. See AGENTS.SIGMA_METRIC.
-snowflake_semantic semantic_view/... Pointer to a native Snowflake semantic view.
-skills     overview                  # Skills\nWarehouse-delivered agent skills...
-skills     skill_use                 Optional parsed skill data-use declarations.
-skills     skill/agents-schema-analyst  # Agents Schema Analyst (destination-matched)
-acme_corp  skill/refund_workflow     # Refund Workflow\nWhen a user asks about refunds...
-acme_corp  costs                     # Query Costs\nUse this before running expensive joins.
+provider           key                         content
+------------------ --------------------------- ------------------------------------------------
+dbt                overview                    # dbt\nTransformation metadata from dbt manifest.json.
+dbt                model                       One row per dbt model. See AGENTS.DBT_MODEL.
+dbt                column                      One row per documented dbt model column. See AGENTS.DBT_COLUMN.
+dbt                dependency                  Direct dbt DAG edges. See AGENTS.DBT_DEPENDENCY.
+lookml             overview                    # LookML\nSemantic metadata parsed from LookML files.
+lookml             view                        One row per LookML view. See AGENTS.LOOKML_VIEW.
+lookml             dimension                   One row per LookML dimension or dimension group. See AGENTS.LOOKML_DIMENSION.
+lookml             measure                     One row per LookML measure. See AGENTS.LOOKML_MEASURE.
+lookml             explore                     One row per LookML explore. See AGENTS.LOOKML_EXPLORE.
+omni               overview                    # Omni\nSemantic metadata parsed from Omni YAML files.
+omni               view                        One row per Omni view. See AGENTS.OMNI_VIEW.
+omni               dimension                   One row per Omni dimension. See AGENTS.OMNI_DIMENSION.
+omni               measure                     One row per Omni measure. See AGENTS.OMNI_MEASURE.
+omni               topic                       One row per Omni topic. See AGENTS.OMNI_TOPIC.
+omni               topic_join                  One row per join edge within a topic. See AGENTS.OMNI_TOPIC_JOIN.
+osi                overview                    # OSI\nOpen Semantic Interchange metadata parsed from *.osi.yaml files.
+osi                model                       One row per OSI semantic model. See AGENTS.OSI_MODEL.
+osi                dataset                     One row per OSI dataset. See AGENTS.OSI_DATASET.
+osi                field                       One row per OSI dataset field. See AGENTS.OSI_FIELD.
+osi                metric                      One row per OSI metric. See AGENTS.OSI_METRIC.
+osi                relationship                One row per OSI relationship. See AGENTS.OSI_RELATIONSHIP.
+sigma              overview                    # Sigma\nSemantic metadata parsed from Sigma data model YAML files.
+sigma              data_model                  One row per Sigma data model YAML file. See AGENTS.SIGMA_DATA_MODEL.
+sigma              element                     One row per table element in a Sigma data model. See AGENTS.SIGMA_ELEMENT.
+sigma              column                      One row per column in a Sigma table element. See AGENTS.SIGMA_COLUMN.
+sigma              metric                      One row per metric in a Sigma table element. See AGENTS.SIGMA_METRIC.
+skills             overview                    # Skills\nWarehouse-delivered agent skills published as AGENTS.ROOT rows.
+skills             root-convention             Skills are rows in AGENTS.ROOT where key starts with skill/.
+skills             skill_use                   Optional parsed skill data-use declarations. See AGENTS.SKILL_USE.
+skills             skill/agents-schema-analyst # Agents Schema Analyst (destination-matched)
+snowflake_semantic overview                    # Snowflake Semantic\nPointer rows for native Snowflake semantic views. Each key semantic_view/<name> in AGENTS.ROOT points to one Snowflake semantic view object. Inspect the Snowflake object for current dimensions, metrics, relationships, and query behavior.
+snowflake_semantic semantic_view/<name>        Pointer to a native Snowflake semantic view.
+acme_corp          skill/refund_workflow       # Refund Workflow\nWhen a user asks about refunds...
+acme_corp          costs                       # Query Costs\nUse this before running expensive joins.
 ```
 
 ---
@@ -418,7 +425,7 @@ CREATE OR REPLACE TABLE AGENTS.LOOKML_EXPLORE (
 
 The OSI ingestion scans `*.osi.yaml` files in the configured OSI directory. Each file's top-level `semantic_model` is an **array** of models (per the OSI spec); the ingester validates every file against the vendored OSI JSON schema (`src/agents_schema/osi-schema.json`, OSI `0.2.0.dev0`) before writing, and raises with the file and JSON-path on any violation — it never ingests a partial or empty model silently. It writes normalized model, dataset, field, metric, and relationship tables.
 
-Agents can use this extension to understand an Open Semantic Interchange model from inside the warehouse: which models and datasets exist, which fields and metrics are documented, and how datasets relate to each other. OSI is the canonical semantic-layer source — other formats (e.g. LookML) are expected to reach `AGENTS.OSI_*` by being converted to OSI first.
+Agents can use this extension to understand an Open Semantic Interchange model from inside the warehouse: which models and datasets exist, which fields and metrics are documented, and how datasets relate to each other. OSI is one semantic-layer source among several: LookML, Omni, and Sigma metadata are ingested into their own provider tables (`AGENTS.LOOKML_*`, `AGENTS.OMNI_*`, `AGENTS.SIGMA_*`) and are not converted to OSI.
 
 Multi-dialect expressions and structured `ai_context` are preserved, not flattened: expression columns hold the full `[{dialect, expression}, …]` list as a `VARIANT`, `synonyms` are broken out as a queryable array, and the raw `ai_context` (a string or object) and `custom_extensions` array are kept as `VARIANT`.
 
