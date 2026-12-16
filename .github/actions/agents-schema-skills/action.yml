@@ -10,6 +10,10 @@ inputs:
     description: 'Publisher name to use for AGENTS.ROOT skill rows'
     required: false
     default: 'user'
+  python-version:
+    description: 'Python version uv uses to run the Agents Schema CLI (3.11 or newer)'
+    required: false
+    default: '3.12'
 runs:
   using: composite
   steps:
@@ -19,7 +23,7 @@ runs:
     - name: Run skills ingestion
       shell: bash
       env:
-        UV_PYTHON: '3.12'
+        UV_PYTHON: ${{ inputs.python-version || '3.12' }}
         AGENTS_SCHEMA_SKILLS_DIR: ${{ inputs.skills-dir }}
         AGENTS_SCHEMA_SKILLS_PROVIDER: ${{ inputs.provider }}
       run: |

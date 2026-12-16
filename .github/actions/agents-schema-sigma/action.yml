@@ -6,6 +6,10 @@ inputs:
   sigma-dir:
     description: 'Path to a directory containing *.sigma.yaml files'
     required: true
+  python-version:
+    description: 'Python version uv uses to run the Agents Schema CLI (3.11 or newer)'
+    required: false
+    default: '3.12'
 runs:
   using: composite
   steps:
@@ -15,7 +19,7 @@ runs:
     - name: Run Sigma ingestion
       shell: bash
       env:
-        UV_PYTHON: '3.12'
+        UV_PYTHON: ${{ inputs.python-version || '3.12' }}
         AGENTS_SCHEMA_SIGMA_DIR: ${{ inputs.sigma-dir }}
       run: |
         uvx --from "$GITHUB_ACTION_PATH/../../.." \
