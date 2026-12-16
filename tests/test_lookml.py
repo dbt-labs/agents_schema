@@ -22,14 +22,14 @@ class _Destination:
         return False
 
     def upsert_rows(self, table, rows):
-        self.calls.append(("upsert", table.name))
+        self.calls.append(("upsert", table.qualified_name))
 
     def replace_table(self, table):
-        self.calls.append(("replace", table.name))
+        self.calls.append(("replace", table.qualified_name))
 
     def insert_rows(self, table, rows):
-        self.calls.append(("insert", table.name))
-        self.rows[table.name.split(".")[-1]] = list(rows)
+        self.calls.append(("insert", table.qualified_name))
+        self.rows[table.name] = list(rows)
 
     def delete_rows(self, *args):
         self.calls.append(("delete",))

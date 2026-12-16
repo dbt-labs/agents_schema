@@ -93,7 +93,7 @@ class SkillsTests(unittest.TestCase):
                 pass
 
             def reconcile_rows(self, table, rows, scope=None):
-                self.reconciled[table.name] = list(rows)
+                self.reconciled[table.qualified_name] = list(rows)
 
         dest = Destination()
         with tempfile.TemporaryDirectory() as tmp:

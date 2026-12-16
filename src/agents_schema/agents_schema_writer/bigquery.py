@@ -332,10 +332,10 @@ class BigQueryAgentsSchemaWriter(AgentsSchemaWriter):
         return True
 
     def _table_ref(self, table: TableSchema) -> str:
-        return f"{self._project_id}.{AGENTS_SCHEMA}.{table.base_name}"
+        return f"{self._project_id}.{AGENTS_SCHEMA}.{table.name}"
 
     def _staging_ref(self, table: TableSchema) -> str:
-        return f"{self._project_id}.{AGENTS_SCHEMA}._staging_{table.base_name}_{uuid4().hex}"
+        return f"{self._project_id}.{AGENTS_SCHEMA}._staging_{table.name}_{uuid4().hex}"
 
     def _merge_sql(
         self, table: TableSchema, staging_ref: str, delete_absent: bool = False, scope_sql: str = ""

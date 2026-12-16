@@ -35,9 +35,23 @@ class RowScope:
 
 @dataclass(frozen=True)
 class TableSchema:
+    """A table in the AGENTS schema.
+
+    `name` is the table's base name (`"DBT_MODEL"`). The schema is `AGENTS_SCHEMA`, the single place that
+    decides it, and `qualified_name` derives the full name from it, so a label can never disagree with
+    where the writers put the table.
+    """
+
     name: str
     columns: tuple[Column, ...]
     primary_key: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if "." in self.name:
+            raise ValueError(
+                f"TableSchema name {self.name!r} must be the base name without a schema (for example "
+                f"{self.name.split('.')[-1]!r}); the schema is {AGENTS_SCHEMA!r}"
+            )
 
     @property
     def array_indexes(self) -> set[int]:
@@ -50,5 +64,5 @@ class TableSchema:
         return {index for index, column in enumerate(self.columns) if column.kind == "json"}
 
     @property
-    def base_name(self) -> str:
-        return self.name.split(".")[-1]
+    def qualified_name(self) -> str:
+        return f"{AGENTS_SCHEMA}.{self.name}"

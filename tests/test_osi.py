@@ -22,7 +22,7 @@ class FakeDestination:
         pass
 
     def insert_rows(self, table, rows):
-        self.tables[table.name] = list(rows)
+        self.tables[table.qualified_name] = list(rows)
 
 
 class OsiParserTests(unittest.TestCase):
@@ -73,9 +73,9 @@ class OsiColumnKindTests(unittest.TestCase):
             for column in table.columns:
                 if column.name in variant_names:
                     seen.add(column.name)
-                    self.assertEqual(column.kind, "variant", f"{table.name}.{column.name}")
+                    self.assertEqual(column.kind, "variant", f"{table.qualified_name}.{column.name}")
                 if column.name in array_names:
-                    self.assertEqual(column.kind, "array", f"{table.name}.{column.name}")
+                    self.assertEqual(column.kind, "array", f"{table.qualified_name}.{column.name}")
         self.assertEqual(seen, variant_names)
 
 

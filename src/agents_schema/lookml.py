@@ -24,7 +24,7 @@ from .skills import publish_builtin_skill
 __all__ = ["run"]
 
 LOOKML_VIEW = TableSchema(
-    "AGENTS.LOOKML_VIEW",
+    "LOOKML_VIEW",
     (
         Column("name", "varchar", nullable=False),
         Column("sql_table_name", "varchar"),
@@ -36,7 +36,7 @@ LOOKML_VIEW = TableSchema(
     primary_key=("name",),
 )
 LOOKML_DIMENSION = TableSchema(
-    "AGENTS.LOOKML_DIMENSION",
+    "LOOKML_DIMENSION",
     (
         Column("view_name", "varchar", nullable=False),
         Column("field_name", "varchar", nullable=False),
@@ -50,7 +50,7 @@ LOOKML_DIMENSION = TableSchema(
     primary_key=("view_name", "field_name"),
 )
 LOOKML_MEASURE = TableSchema(
-    "AGENTS.LOOKML_MEASURE",
+    "LOOKML_MEASURE",
     (
         Column("view_name", "varchar", nullable=False),
         Column("measure_name", "varchar", nullable=False),
@@ -63,7 +63,7 @@ LOOKML_MEASURE = TableSchema(
     primary_key=("view_name", "measure_name"),
 )
 LOOKML_EXPLORE = TableSchema(
-    "AGENTS.LOOKML_EXPLORE",
+    "LOOKML_EXPLORE",
     (
         Column("model_name", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),

@@ -13,7 +13,7 @@ from .skills import publish_builtin_skill
 __all__ = ["run"]
 
 DBT_MODEL = TableSchema(
-    "AGENTS.DBT_MODEL",
+    "DBT_MODEL",
     (
         Column("unique_id", "varchar", nullable=False),
         Column("name", "varchar", nullable=False),
@@ -28,7 +28,7 @@ DBT_MODEL = TableSchema(
     primary_key=("unique_id",),
 )
 DBT_COLUMN = TableSchema(
-    "AGENTS.DBT_COLUMN",
+    "DBT_COLUMN",
     (
         Column("model_id", "varchar", nullable=False),
         Column("column_name", "varchar", nullable=False),
@@ -39,7 +39,7 @@ DBT_COLUMN = TableSchema(
     primary_key=("model_id", "column_name"),
 )
 DBT_DEPENDENCY = TableSchema(
-    "AGENTS.DBT_DEPENDENCY",
+    "DBT_DEPENDENCY",
     (
         Column("upstream_id", "varchar", nullable=False),
         Column("downstream_id", "varchar", nullable=False),
