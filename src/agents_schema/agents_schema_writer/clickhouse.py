@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterable
 from typing import Any
@@ -9,7 +8,7 @@ from agents_schema.config import ConfigError
 
 from .base import AgentsSchemaWriter
 from .schema import AGENTS_SCHEMA, Column, RowScope, TableSchema
-from .utils import batched, check_rows_in_scope, primary_key_rows, scope_terms
+from .utils import batched, check_rows_in_scope, json_text, primary_key_rows, scope_terms, text_value
 
 INSERT_BATCH_SIZE = 1000
 CLICKHOUSE_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
@@ -212,14 +211,14 @@ class ClickHouseAgentsSchemaWriter(AgentsSchemaWriter):
                 else:
                     items = [value]
                 values.append(
-                    [item if isinstance(item, str) else json.dumps(item) for item in items]
+                    [item if isinstance(item, str) else json_text(item) for item in items]
                 )
             elif index in table.json_indexes:
-                values.append(json.dumps({} if value is None else value))
+                values.append(json_text({} if value is None else value))
             elif column.kind == "boolean":
                 values.append(None if value is None else bool(value))
             else:
-                values.append(None if value is None else str(value))
+                values.append(None if value is None else str(text_value(value)))
         return values
 
     def _create_table_sql(self, prefix: str, table: TableSchema) -> str:
@@ -284,4 +283,5 @@ def _clickhouse_type(column: Column, json_type: str) -> str:
 
 
 def _key_text(value: Any) -> str:
+    value = text_value(value)
     return value if isinstance(value, str) else str(value)

@@ -807,6 +807,264 @@ class VariantColumnKindTests(unittest.TestCase):
         self.assertEqual(_clickhouse_type(Column("c", "variant"), "JSON"), _clickhouse_type(Column("c", "array"), "JSON"))
 
 
+class JsonSafetyTests(unittest.TestCase):
+    """YAML yields dates, date keys, sets and NaN, which `json.dumps` rejects after the tables were replaced."""
+
+    YAML_WITH_DATES = """
+version: 0.2.0.dev0
+semantic_model:
+  - name: shop
+    description: Demo.
+    ai_context:
+      instructions: Use orders.
+      reviewed: 2024-01-15
+      checked_at: 2024-01-15 10:30:00
+      history:
+        2023-12-01: first
+        2024-01-15: second
+      score: .nan
+    datasets:
+      - name: orders
+        source: shop.orders
+        primary_key: [id]
+        fields:
+          - name: id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: id}]}
+"""
+
+    def test_json_safe_converts_what_json_cannot_hold_and_leaves_the_rest_alone(self):
+        import datetime
+
+        from agents_schema.agents_schema_writer.utils import json_safe
+
+        plain = {"a": [1, 2.5, True, None, "x"], "b": {"c": "d"}}
+        self.assertEqual(json_safe(plain), plain)
+        self.assertEqual(json_safe(datetime.date(2024, 1, 15)), "2024-01-15")
+        self.assertEqual(json_safe(datetime.datetime(2024, 1, 15, 10, 30)), "2024-01-15T10:30:00")
+        self.assertEqual(json_safe(datetime.time(10, 30)), "10:30:00")
+        self.assertEqual(json_safe({datetime.date(2024, 1, 15): 1, 2: "a", True: "b", None: "c"}),
+                         {"2024-01-15": 1, "2": "a", "true": "b", "null": "c"})
+        self.assertEqual(json_safe({3, 1, 2}), [1, 2, 3])
+        self.assertEqual(json_safe((1, (2, 3))), [1, [2, 3]])
+        self.assertEqual(json_safe([float("nan"), float("inf"), -float("inf")]), ["nan", "inf", "-inf"])
+        self.assertEqual(json_safe(b"raw"), "b'raw'")  # any other type: its text, rather than a crash
+
+    def test_keys_whose_text_collides_both_survive(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import json_safe, json_text
+
+        doc = yaml.safe_load('2024-01-15: date value\n"2024-01-15": text value\n1: int value\n"1": other text\n')
+        self.assertEqual(
+            json_safe(doc),
+            {
+                "2024-01-15 (date)": "date value",
+                "2024-01-15": "text value",
+                "1 (int)": "int value",
+                "1": "other text",
+            },
+        )
+        # the text key keeps its name whichever comes first
+        self.assertEqual(json_safe({"1": "a", 1: "b"}), {"1": "a", "1 (int)": "b"})
+        self.assertEqual(json_safe({1: "b", "1": "a"}), {"1 (int)": "b", "1": "a"})
+        # without a collision nothing is renamed, and the result is valid JSON
+        self.assertEqual(json_safe({1: "a", "x": "b"}), {"1": "a", "x": "b"})
+        self.assertEqual(json_text({1: "a", "1": "b"}), '{"1 (int)": "a", "1": "b"}')
+
+    def test_a_set_is_written_in_the_same_order_whatever_order_it_iterates_in(self):
+        # `1` and `"1"` tie on their text, so the order used to come from set iteration, which changes with the
+        # hash seed between processes. A set that yields its items in a chosen order stands in for that.
+        from agents_schema.agents_schema_writer.utils import json_safe, json_text, text_value
+
+        class Yields(set):
+            def __init__(self, *order):
+                super().__init__(order)
+                self.order = order
+
+            def __iter__(self):
+                return iter(self.order)
+
+        forward, backward = Yields(1, "1", 2, "2", "x"), Yields("x", "2", 2, "1", 1)
+        self.assertEqual(json_safe(forward), json_safe(backward))
+        self.assertEqual(json_safe(forward), ["1", 1, "2", 2, "x"])  # on a tie the JSON decides: "1" before 1
+        self.assertEqual(json_text(forward), json_text(backward))
+        self.assertEqual(text_value(forward), text_value(backward))  # what a primary key is written as
+
+    def test_a_container_that_contains_itself_is_cut_at_the_repeat_instead_of_recursing(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import json_safe, json_text, text_value
+
+        doc = yaml.safe_load("a: &a [1, *a]\nm: &m {name: x, self: *m}\n")
+        self.assertEqual(json_safe(doc["a"]), [1, "[circular reference]"])
+        self.assertEqual(json_safe(doc["m"]), {"name": "x", "self": "[circular reference]"})
+        self.assertEqual(json_text(doc["a"]), '[1, "[circular reference]"]')
+        self.assertEqual(text_value(doc["m"]), '{"name": "x", "self": "[circular reference]"}')
+
+    def test_the_same_container_used_twice_is_not_mistaken_for_a_cycle(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import json_safe
+
+        doc = yaml.safe_load("first: &x [1, 2]\nsecond: *x\nnested: {again: *x}\n")
+        self.assertEqual(json_safe(doc), {"first": [1, 2], "second": [1, 2], "nested": {"again": [1, 2]}})
+
+    def test_a_recursive_yaml_alias_is_written_by_every_kind_of_column(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import bind_json_rows
+
+        loop = yaml.safe_load("&d [*d]")
+        calls = []
+        ClickHouseAgentsSchemaWriter(_FakeClickHouseClient(calls)).insert_rows(
+            DBT_MODEL, [("u", "n", loop, "s", "t", loop, "p", [loop], {"k": loop})]
+        )
+        data = next(call for call in calls if call[0] == "insert")[2][0]
+        self.assertEqual(data[2], '["[circular reference]"]')  # text column
+        self.assertEqual(data[7], ['["[circular reference]"]'])  # array column
+        self.assertEqual(data[8], '{"k": ["[circular reference]"]}')  # json column
+        bound = bind_json_rows(DBT_MODEL, [("u", "n", loop, "s", "t", "", "p", [], {"k": loop})])[0]
+        self.assertEqual(bound[-1], '{"k": ["[circular reference]"]}')
+
+    def test_json_text_is_always_valid_json(self):
+        import datetime
+        import json
+
+        from agents_schema.agents_schema_writer.utils import json_text
+
+        value = {datetime.date(2024, 1, 1): [datetime.date(2024, 1, 2), {1, 2}, float("nan")], "k": object}
+        text = json_text(value)
+        json.loads(text, parse_constant=lambda name: self.fail(f"{name} is not valid JSON"))
+        self.assertEqual(json_text({"a": 1}), '{"a": 1}')  # unchanged for plain values
+
+    def test_text_value_only_changes_dates_and_containers(self):
+        import datetime
+
+        from agents_schema.agents_schema_writer.utils import text_value
+
+        self.assertEqual(text_value(datetime.date(2024, 1, 15)), "2024-01-15")
+        self.assertEqual(text_value({"a": datetime.date(2024, 1, 15)}), '{"a": "2024-01-15"}')
+        self.assertEqual(text_value([1, "a"]), '[1, "a"]')
+        for unchanged in ("text", "", 7, 1.5, True, None):
+            self.assertIs(text_value(unchanged), unchanged)
+
+    def test_bound_rows_encode_dates_in_json_variant_array_and_text_columns(self):
+        import datetime
+
+        from agents_schema.agents_schema_writer.utils import bind_json_rows
+
+        day = datetime.date(2024, 1, 15)
+        model = ("m", "1.0", day, [day], {"reviewed": day, day: "k"}, [{"d": day}])
+        bound = bind_json_rows(OSI_MODEL, [model])[0]
+        self.assertEqual(bound[2], "2024-01-15")  # text column
+        self.assertEqual(bound[3], '["2024-01-15"]')  # array column
+        self.assertEqual(bound[4], '{"reviewed": "2024-01-15", "2024-01-15": "k"}')  # variant column
+        self.assertEqual(bound[5], '[{"d": "2024-01-15"}]')
+        meta = bind_json_rows(DBT_MODEL, [("u", "n", None, "s", "t", "", "p", [], {"as_of": day})])[0]
+        self.assertEqual(meta[-1], '{"as_of": "2024-01-15"}')  # json column
+
+    def test_primary_key_values_are_encoded_like_the_values_that_were_written(self):
+        import datetime
+
+        from agents_schema.agents_schema_writer.utils import bind_json_rows, primary_key_rows
+
+        day = datetime.date(2024, 1, 15)
+        row = ("ds", day, "F", "", False, [], [], None, None)
+        written = bind_json_rows(OSI_FIELD, [row])[0]
+        key = primary_key_rows(OSI_FIELD, [row])[0]
+        self.assertEqual(key, (written[0], written[1]))
+        self.assertEqual(key, ("ds", "2024-01-15"))
+
+    def test_clickhouse_stores_dates_and_never_a_python_repr(self):
+        import datetime
+
+        calls = []
+        writer = ClickHouseAgentsSchemaWriter(_FakeClickHouseClient(calls))
+        day = datetime.date(2024, 1, 15)
+        writer.insert_rows(
+            DBT_MODEL,
+            [("u", "n", day, "s", "t", {"a": 1}, "p", [day, {"k": day}], {day: [day]})],
+        )
+        data = next(call for call in calls if call[0] == "insert")[2][0]
+        self.assertEqual(data[2], "2024-01-15")
+        self.assertEqual(data[5], '{"a": 1}')  # a mapping in a text column is JSON, not "{'a': 1}"
+        self.assertEqual(data[7], ['"2024-01-15"', '{"k": "2024-01-15"}'])
+        self.assertEqual(data[8], '{"2024-01-15": ["2024-01-15"]}')
+
+    def test_clickhouse_keys_use_the_same_text_as_the_rows(self):
+        import datetime
+
+        from agents_schema.agents_schema_writer.clickhouse import _key_text
+
+        self.assertEqual(_key_text(datetime.date(2024, 1, 15)), "2024-01-15")
+        self.assertEqual(_key_text(datetime.datetime(2024, 1, 15, 10, 30)), "2024-01-15T10:30:00")
+        self.assertEqual(_key_text(7), "7")
+
+    def test_snowflake_and_databricks_bind_encoded_values(self):
+        import datetime
+
+        day = datetime.date(2024, 1, 15)
+        row = ("u", "n", day, "s", "t", "", "p", [day], {"as_of": day})
+        databricks_calls = []
+        DatabricksAgentsSchemaWriter(_fake_connection(databricks_calls)).insert_rows(DBT_MODEL, [row])
+        params = databricks_calls[0][1]
+        self.assertIn("2024-01-15", params)
+        self.assertIn('["2024-01-15"]', params)
+        self.assertIn('{"as_of": "2024-01-15"}', params)
+        self.assertNotIn(day, params)
+
+        snowflake_calls = []
+        SnowflakeAgentsSchemaWriter(_fake_connection(snowflake_calls)).insert_rows(DBT_MODEL, [row])
+        params = snowflake_calls[0][1]
+        self.assertIn('{"as_of": "2024-01-15"}', params)
+        self.assertNotIn(day, params)
+
+    def test_bigquery_loads_json_safe_rows(self):
+        import datetime
+        import json
+
+        day = datetime.date(2024, 1, 15)
+        calls = []
+        with _fake_bigquery_module():
+            writer = BigQueryAgentsSchemaWriter(_FakeBigQueryClient(calls), "p", location="US")
+            writer.insert_rows(
+                OSI_MODEL, [("m", "1.0", day, ["a", {"k": 1}], {"reviewed": day, day: "k"}, [{"d": day}])]
+            )
+        row = next(call for call in calls if call[0] == "load")[1][0]
+        json.dumps(row)  # what the load job does with it
+        self.assertEqual(row["description"], "2024-01-15")
+        self.assertEqual(row["synonyms"], ["a", '{"k": 1}'])
+        self.assertEqual(row["ai_context"], {"reviewed": "2024-01-15", "2024-01-15": "k"})
+        self.assertEqual(row["custom_extensions"], [{"d": "2024-01-15"}])
+
+    def test_an_osi_file_with_yaml_dates_is_written_in_full(self):
+        # The regression: this raised TypeError after the OSI tables had been replaced.
+        import json
+
+        import yaml
+
+        from agents_schema import osi
+
+        docs = [yaml.safe_load(self.YAML_WITH_DATES)]
+        calls = []
+        writer = ClickHouseAgentsSchemaWriter(_FakeClickHouseClient(calls))
+        with redirect_stdout(StringIO()):
+            osi._ingest(writer, docs)
+        inserts = {call[1]: call[2] for call in calls if call[0] == "insert"}
+        self.assertEqual(sorted(inserts), ["OSI_DATASET", "OSI_FIELD", "OSI_MODEL"])
+        (stored,) = inserts["OSI_MODEL"][0][4]
+        self.assertEqual(
+            json.loads(stored),
+            {
+                "instructions": "Use orders.",
+                "reviewed": "2024-01-15",
+                "checked_at": "2024-01-15T10:30:00",
+                "history": {"2023-12-01": "first", "2024-01-15": "second"},
+                "score": "nan",
+            },
+        )
+
+
 class _FakeClickHouseClient:
     def __init__(self, calls, server_version="26.1.1.1", database_exists=False):
         self.calls = calls
