@@ -849,6 +849,42 @@ semantic_model:
         self.assertEqual(json_safe([float("nan"), float("inf"), -float("inf")]), ["nan", "inf", "-inf"])
         self.assertEqual(json_safe(b"raw"), "b'raw'")  # any other type: its text, rather than a crash
 
+    def test_a_container_that_contains_itself_is_cut_at_the_repeat_instead_of_recursing(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import json_safe, json_text, text_value
+
+        doc = yaml.safe_load("a: &a [1, *a]\nm: &m {name: x, self: *m}\n")
+        self.assertEqual(json_safe(doc["a"]), [1, "[circular reference]"])
+        self.assertEqual(json_safe(doc["m"]), {"name": "x", "self": "[circular reference]"})
+        self.assertEqual(json_text(doc["a"]), '[1, "[circular reference]"]')
+        self.assertEqual(text_value(doc["m"]), '{"name": "x", "self": "[circular reference]"}')
+
+    def test_the_same_container_used_twice_is_not_mistaken_for_a_cycle(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import json_safe
+
+        doc = yaml.safe_load("first: &x [1, 2]\nsecond: *x\nnested: {again: *x}\n")
+        self.assertEqual(json_safe(doc), {"first": [1, 2], "second": [1, 2], "nested": {"again": [1, 2]}})
+
+    def test_a_recursive_yaml_alias_is_written_by_every_kind_of_column(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import bind_json_rows
+
+        loop = yaml.safe_load("&d [*d]")
+        calls = []
+        ClickHouseAgentsSchemaWriter(_FakeClickHouseClient(calls)).insert_rows(
+            DBT_MODEL, [("u", "n", loop, "s", "t", loop, "p", [loop], {"k": loop})]
+        )
+        data = next(call for call in calls if call[0] == "insert")[2][0]
+        self.assertEqual(data[2], '["[circular reference]"]')  # text column
+        self.assertEqual(data[7], ['["[circular reference]"]'])  # array column
+        self.assertEqual(data[8], '{"k": ["[circular reference]"]}')  # json column
+        bound = bind_json_rows(DBT_MODEL, [("u", "n", loop, "s", "t", "", "p", [], {"k": loop})])[0]
+        self.assertEqual(bound[-1], '{"k": ["[circular reference]"]}')
+
     def test_json_text_is_always_valid_json(self):
         import datetime
         import json

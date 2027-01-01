@@ -13,28 +13,43 @@ from .schema import Column, RowScope, TableSchema
 _DATE_TYPES = (datetime.date, datetime.time)  # datetime.datetime is a date
 
 
+_CIRCULAR = "[circular reference]"
+
+
 def json_safe(value: Any) -> Any:
     """`value` with everything JSON cannot hold turned into something it can, so encoding never raises.
 
     Rows come from YAML, which yields more than JSON has: an unquoted `2024-01-15` is a `date`, `2024-01-15: x`
-    has a date as a key, `!!set` gives a set and `.nan` a float that is not a number. `json.dumps` rejects them,
-    and it would do so after the tables were already replaced. Dates become ISO text, keys become text, sets
-    become sorted lists, a non-finite float becomes its name, and any other unknown type becomes `str(value)`.
-    Values JSON already holds are returned unchanged.
+    has a date as a key, `!!set` gives a set, `.nan` a float that is not a number and `&a [*a]` a list that
+    contains itself. `json.dumps` rejects them, and it would do so after the tables were already replaced.
+    Dates become ISO text, keys become text, sets become sorted lists, a non-finite float becomes its name, a
+    container that contains itself becomes `"[circular reference]"` where it repeats, and any other unknown type
+    becomes `str(value)`. Values JSON already holds are returned unchanged.
     """
+    return _json_safe(value, set())
+
+
+def _json_safe(value: Any, path: set[int]) -> Any:
+    """`json_safe`, where `path` holds the containers being converted right now (to spot a cycle, not a repeat)."""
     if value is None or isinstance(value, (str, bool, int)):
         return value
     if isinstance(value, float):
         return value if math.isfinite(value) else str(value)
-    if isinstance(value, dict):
-        return {_json_key(key): json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(item) for item in value]
-    if isinstance(value, (set, frozenset)):
-        return sorted((json_safe(item) for item in value), key=str)
     if isinstance(value, _DATE_TYPES):
         return value.isoformat()
-    return str(value)
+    if not isinstance(value, (dict, list, tuple, set, frozenset)):
+        return str(value)
+    if id(value) in path:
+        return _CIRCULAR
+    path.add(id(value))
+    try:
+        if isinstance(value, dict):
+            return {_json_key(key): _json_safe(item, path) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [_json_safe(item, path) for item in value]
+        return sorted((_json_safe(item, path) for item in value), key=str)
+    finally:
+        path.discard(id(value))
 
 
 def _json_key(key: Any) -> str:
