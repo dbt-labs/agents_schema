@@ -213,18 +213,124 @@ class GitHubActionsTests(unittest.TestCase):
         self.assertIn('} >> "$GITHUB_STEP_SUMMARY"', contents)
         self.assertNotIn("$GITHUB_OUTPUT", contents)
 
-    def test_dbt_action_runs_dbt_core_not_the_pypi_dbt_package(self):
-        # `uvx --with <adapter> dbt ...` resolves the PyPI package named "dbt", which is a
-        # different project (2.x) from dbt-core. Both write into the same `dbt/` package
-        # directory, so the resulting environment is intermittently corrupt
-        # ("cannot import name 'ArtifactMixin'"). Name dbt-core explicitly.
-        contents = (ACTION_ROOT / "agents-schema-dbt" / "action.yml").read_text()
-        commands = re.findall(r"uvx\b[^\n]* dbt (?:deps|parse)\b", contents)
+    def _run_prepare_dbt_manifest(self, *, dbt_version, manifest=False, parse_command="", profiles=True, packages=False):
+        """Run the dbt action's real "Prepare dbt manifest" script with a stand-in `uvx`.
 
-        self.assertTrue(commands)
-        for command in commands:
-            with self.subTest(command=command):
-                self.assertIn("--from dbt-core", command)
+        The stand-in answers the adapter-package lookup, records every other call, and writes the manifest
+        when it is asked to `dbt parse`. Returns the exit status, the recorded calls, and the script output.
+        """
+        steps = yaml.safe_load((ACTION_ROOT / "agents-schema-dbt" / "action.yml").read_text())["runs"]["steps"]
+        script = next(step["run"] for step in steps if step.get("name") == "Prepare dbt manifest")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "bin").mkdir()
+            project = tmp / "project"
+            (project / "target").mkdir(parents=True)
+            if manifest:
+                (project / "target" / "manifest.json").write_text("{}")
+            if packages:
+                (project / "packages.yml").write_text("packages: []\n")
+            log = tmp / "calls.log"
+            uvx = tmp / "bin" / "uvx"
+            uvx.write_text(
+                "#!/bin/bash\n"
+                f'case "$*" in *agents-schema-dbt-adapter-package*) echo dbt-snowflake; exit 0;; esac\n'
+                f'echo "$*" >> "{log}"\n'
+                f'case "$*" in *" dbt parse"*) echo "{{}}" > "{project}/target/manifest.json";; esac\n'
+            )
+            uvx.chmod(0o755)
+            env = {
+                "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                "RUNNER_TEMP": str(tmp),
+                "GITHUB_ACTION_PATH": str(ACTION_ROOT / "agents-schema-dbt"),
+                "AGENTS_SCHEMA_DBT_PROJECT_DIR": str(project),
+                "DBT_VERSION": dbt_version,
+                "DBT_TARGET": "",
+                "DBT_PARSE_COMMAND": parse_command,
+                "DBT_PROFILE_NAME": "analytics" if profiles else "",
+                "DBT_PROFILES_YML": "analytics: {}" if profiles else "",
+            }
+            result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True)
+            calls = log.read_text().splitlines() if log.exists() else []
+            return result.returncode, calls, result.stdout + result.stderr
+
+    def test_dbt_action_names_the_dbt_package_it_runs_for_every_version(self):
+        # `uvx --with <adapter> dbt ...` resolves the PyPI package named "dbt", which is a different
+        # project (2.x) from dbt-core. Both write into the same `dbt/` package directory, so the
+        # environment is intermittently corrupt ("cannot import name 'ArtifactMixin'"). Every managed
+        # parse therefore names its package explicitly: dbt-core for 1.x (with the adapter), dbt for 2.x
+        # (which ships its adapters, so it takes none). The default is the latest of the major version.
+        cases = {
+            "": ("dbt-core<2", True),
+            "1": ("dbt-core<2", True),
+            "1.10": ("dbt-core==1.10.*", True),
+            "1.10.*": ("dbt-core==1.10.*", True),
+            "1.12.7": ("dbt-core==1.12.7", True),
+            "2": ("dbt>=2,<3", False),
+            "2.0": ("dbt==2.0.*", False),
+            "2.0.13": ("dbt==2.0.13", False),
+        }
+        for version, (package, takes_adapter) in cases.items():
+            with self.subTest(dbt_version=version):
+                status, calls, output = self._run_prepare_dbt_manifest(dbt_version=version, packages=True)
+                self.assertEqual(status, 0, output)
+                self.assertEqual([call.split(" --project-dir")[0] for call in calls][:2], [
+                    f"--from {package}" + (" --with dbt-snowflake" if takes_adapter else "") + " dbt deps",
+                    f"--from {package}" + (" --with dbt-snowflake" if takes_adapter else "") + " dbt parse",
+                ])
+                self.assertEqual(len(calls), 2, calls)
+
+    def test_dbt_action_skips_dbt_deps_when_the_project_has_no_packages(self):
+        status, calls, output = self._run_prepare_dbt_manifest(dbt_version="2")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(len(calls), 1)
+        self.assertIn(" dbt parse ", calls[0])
+
+    def test_dbt_action_rejects_a_dbt_version_it_cannot_map_to_a_package(self):
+        # The value ends up in a package specifier, so anything but a plain version is refused before
+        # any command runs, including text shaped like shell syntax or extra uvx options.
+        for version in ("3", "0", "latest", "1.", "01", "1.10.x", "2.0.13.1", "1.*.3", "v1.10",
+                        "1.10; echo pwned", "1.10 --with evil", "$(id)", "`id`", "1.10\nrm -rf /", ">=1.10"):
+            with self.subTest(dbt_version=version):
+                status, calls, output = self._run_prepare_dbt_manifest(dbt_version=version, packages=True)
+                self.assertEqual(status, 1, output)
+                self.assertEqual(calls, [])
+                self.assertIn("Invalid dbt-version", output)
+
+    def test_dbt_action_ignores_dbt_version_unless_it_runs_managed_parse(self):
+        # An existing manifest and a custom parse command both take precedence over managed parse, so the
+        # version has no effect there (and is reported, not silently dropped). A bad value is still refused.
+        status, calls, output = self._run_prepare_dbt_manifest(dbt_version="2", manifest=True)
+        self.assertEqual((status, calls), (0, []))
+        self.assertIn("used only by managed parse", output)
+
+        status, calls, output = self._run_prepare_dbt_manifest(
+            dbt_version="2", parse_command="uvx --from my-dbt dbt parse"
+        )
+        self.assertEqual(status, 0, output)
+        self.assertEqual([call.split(" --project-dir")[0] for call in calls], ["--from my-dbt dbt parse"])
+        self.assertIn("used only by managed parse", output)
+
+        status, _, output = self._run_prepare_dbt_manifest(dbt_version="", manifest=True)
+        self.assertNotIn("used only by managed parse", output)
+
+        status, _, output = self._run_prepare_dbt_manifest(dbt_version="nonsense", manifest=True)
+        self.assertEqual(status, 1, output)
+
+    def test_dbt_version_input_reaches_the_action_through_env_not_an_expression_in_the_script(self):
+        workflow = yaml.safe_load((WORKFLOW_ROOT / "agents-schema-dbt.yml").read_text())
+        declared = workflow[True]["workflow_call"]["inputs"]["dbt-version"]
+        self.assertEqual((declared["type"], declared["required"], declared["default"]), ("string", False, ""))
+
+        steps = workflow["jobs"]["ingest"]["steps"]
+        ingest = next(step for step in steps if step.get("name") == "Run dbt ingestion")
+        self.assertEqual(ingest["with"]["dbt-version"], "${{ inputs.dbt-version }}")
+
+        action = yaml.safe_load((ACTION_ROOT / "agents-schema-dbt" / "action.yml").read_text())
+        self.assertEqual(action["inputs"]["dbt-version"]["default"], "")
+        prepare = next(step for step in action["runs"]["steps"] if step.get("name") == "Prepare dbt manifest")
+        self.assertEqual(prepare["env"]["DBT_VERSION"], "${{ inputs.dbt-version }}")
+        self.assertNotIn("${{", prepare["run"])
 
     def test_customer_workflow_references_use_v0(self):
         reference_files = [
