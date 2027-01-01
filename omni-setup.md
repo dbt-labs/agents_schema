@@ -107,7 +107,9 @@ account needs the same dataset/table permissions listed above.
 <details>
 <summary>ClickHouse setup</summary>
 
-Use the HTTP interface host plus a user with rights on the `agents` database:
+Use the HTTP interface host plus a user with rights on the `AGENTS` database. ClickHouse database
+names are case-sensitive and the writer only uses `AGENTS`, so grant on exactly that name (the grants
+are in [ClickHouse Setup](clickhouse-setup.md)):
 
 ```yaml
 type: clickhouse

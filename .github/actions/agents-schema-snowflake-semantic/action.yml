@@ -22,7 +22,10 @@ runs:
       run: |
         args=()
         while IFS= read -r view; do
-          view="$(echo "$view" | xargs)"
+          # Trim surrounding whitespace only. xargs would also strip the double quotes of a quoted Snowflake
+          # identifier ("my schema") and its backslashes, so the CLI would get a different name.
+          view="${view#"${view%%[![:space:]]*}"}"
+          view="${view%"${view##*[![:space:]]}"}"
           [ -n "$view" ] && args+=(--semantic-view "$view")
         done <<< "$AGENTS_SCHEMA_SEMANTIC_VIEWS"
 

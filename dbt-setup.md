@@ -66,10 +66,10 @@ role: TRANSFORMER
 oidc_audience: https://abc123.snowflakecomputing.com   # must match OIDC_AUDIENCE_LIST; defaults to snowflakecomputing.com
 ```
 
-The job that runs `agents-schema` needs `permissions: id-token: write`. The
-`agents-schema-dbt`, `agents-schema-osi`, and `agents-schema-skills` reusable
-workflows already request it, so grant `id-token: write` in the calling
-workflow (see [Using Workload Identity Federation](#using-workload-identity-federation))
+The job that runs `agents-schema` needs `permissions: id-token: write`. Every
+`agents-schema-*` reusable workflow (`agents-schema-dbt`, `agents-schema-osi`,
+`agents-schema-skills`, `agents-schema-snowflake-semantic`, and the rest) already requests it,
+so grant `id-token: write` in the calling workflow (see [Using Workload Identity Federation](#using-workload-identity-federation))
 and only `WAREHOUSE_CREDENTIALS` changes; no extra workflow input is needed.
 `SUBJECT` must match the token's `sub` claim exactly, so it is specific to a
 branch, tag, or environment. If login fails with error 394729, the message
@@ -152,7 +152,9 @@ account needs the same dataset/table permissions listed above.
 <details>
 <summary>ClickHouse setup</summary>
 
-Use the HTTP interface host plus a user with rights on the `agents` database:
+Use the HTTP interface host plus a user with rights on the `AGENTS` database. ClickHouse database
+names are case-sensitive and the writer only uses `AGENTS`, so grant on exactly that name (the grants
+are in [ClickHouse Setup](clickhouse-setup.md)):
 
 ```yaml
 type: clickhouse
