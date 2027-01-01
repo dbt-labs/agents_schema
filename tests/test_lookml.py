@@ -549,6 +549,15 @@ class ExploresPerModelTests(unittest.TestCase):
         self.assertEqual(explores[("retail", "orders")][3:5], ("Retail label", "Shared"))
         self.assertEqual(stderr, "")
 
+    def test_a_shared_refinement_reaches_a_model_defined_explore_next_to_a_shared_one(self):
+        explores, stderr = self._stderr_of(
+            shared='explore: orders {\n  label: "Shared"\n}\n',
+            refinements='explore: +orders {\n  description: "Refined"\n}\n',
+            **{"retail.model": 'explore: orders {\n  label: "Retail"\n}\n'},
+        )
+        self.assertEqual({key: row[4] for key, row in explores.items()}, {("", "orders"): "Refined", ("retail", "orders"): "Refined"})
+        self.assertEqual(stderr, "")
+
     def test_a_refinement_of_an_explore_that_exists_nowhere_still_warns_and_is_kept(self):
         explores, stderr = self._stderr_of(
             **{"retail.model": self.RETAIL, "refinements": 'explore: +missing {\n  label: "Lost"\n}\n'}
@@ -644,6 +653,14 @@ class ParserFailureTests(unittest.TestCase):
                 os.chdir(previous)
             self.assertFalse(marker.exists(), "the parser imported a module from the working directory")
         self.assertEqual([view["name"] for view in parsed["views"]], ["real"])
+
+    def test_the_subprocess_fallback_reads_non_ascii_text_whatever_the_system_encoding(self):
+        # `-I` also drops PYTHONIOENCODING, so the child must be told to use UTF-8 itself: under a legacy locale
+        # (the code page on Windows) it decoded the parent's UTF-8 bytes as Latin-1 and corrupted the text.
+        legacy = {"LC_ALL": "en_US.ISO8859-1", "LANG": "en_US.ISO8859-1", "PYTHONUTF8": "0", "PYTHONIOENCODING": ""}
+        with patch.dict(os.environ, legacy):
+            parsed = lookml._parse_in_subprocess('view: v { label: "café – 日本語" }\n')
+        self.assertEqual(parsed["views"][0]["label"], "café – 日本語")
 
     def test_the_timer_is_cleared_and_the_previous_handler_restored(self):
         previous = signal.getsignal(signal.SIGALRM)

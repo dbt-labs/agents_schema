@@ -141,15 +141,15 @@ _CHILD_PARSER = (
 
 
 def _parse_in_subprocess(text: str) -> dict:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    # -I keeps the working directory and PYTHON* variables out of the child, which includes PYTHONIOENCODING, so
+    # UTF-8 mode is asked for explicitly: without it the child decodes stdin with the system code page on Windows.
     try:
         done = subprocess.run(
-            [sys.executable, "-I", "-c", _CHILD_PARSER],
+            [sys.executable, "-I", "-X", "utf8", "-c", _CHILD_PARSER],
             input=text,
             capture_output=True,
             text=True,
             encoding="utf-8",
-            env=env,
             timeout=_PARSE_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
@@ -341,17 +341,17 @@ def _merge_explore(rows: _Rows, explore: dict, rel_path: str) -> None:
     row_key = (model, name)
     refinement = _is_refinement(explore)
     props = {key: text for key in _EXPLORE_PROPS if (text := _text(explore.get(key))) is not None}
-    if refinement and row_key in rows.explores:
+    if refinement and not model and (targets := [key for key in rows.explores if key[1] == name]):
+        # The refinement is in a file that is not a model (included into models). Which models include it is not
+        # worked out, so it applies to the shared definition, if any, and to every model's own explore of that name.
+        for key in targets:
+            rows.explores[key].update(props)
+    elif refinement and row_key in rows.explores:
         rows.explores[row_key].update(props)
     elif refinement and model and ("", name) in rows.explores:
         # The base lives in a file that is not a model (included into models); the refinement applies to this
         # model's copy of it, and the shared definition stays as it is.
         rows.explores[row_key] = {**rows.explores[("", name)], **props}
-    elif refinement and not model and (copies := [key for key in rows.explores if key[1] == name and key[0]]):
-        # The refinement is in a file that is not a model (included into models) and the base is in a model
-        # file. Which models include the refinement is not worked out, so it applies to every model's copy.
-        for key in copies:
-            rows.explores[key].update(props)
     else:
         if refinement:
             _warn(
