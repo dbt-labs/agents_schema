@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import signal
 import tempfile
 import time
@@ -348,6 +349,18 @@ class MalformedInputTests(unittest.TestCase):
         )
         self.assertIn("v.a contains what looks like another block", stderr)
 
+    def test_the_check_for_a_swallowed_block_stays_fast_on_a_sql_of_many_blank_lines(self):
+        # `^\\s*` also matched the newlines, so every blank line restarted a scan to the end: 40000 of them took
+        # about 9 seconds and 80000 over half a minute. Limited to spaces and tabs it is linear.
+        started = time.monotonic()
+        rows, stderr = self._collect(a="view: v {\n  dimension: a {\n    sql: x" + "\n" * 100_000 + "y ;;\n  }\n}\n")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertNotIn("contains what looks like another block", stderr)
+
+    def test_an_indented_block_start_inside_a_sql_is_still_flagged(self):
+        rows, stderr = self._collect(a="view: v {\n  dimension: a {\n    sql: x\n\n\t  measure: m {\n y ;;\n  }\n}\n")
+        self.assertIn("v.a contains what looks like another block", stderr)
+
     def test_an_unreadable_file_fails_the_run_instead_of_being_reported_as_a_parse_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -485,6 +498,73 @@ class ExploresPerModelTests(unittest.TestCase):
         self.assertEqual(explores[("", "orders")][3], "Retail orders")  # the shared definition is untouched
         self.assertEqual(explores[("retail", "orders")][2:4], ("retail_orders", "Retail (refined)"))
 
+    def _stderr_of(self, **files):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            rows = _ingest(**files)
+        return {(row[0], row[1]): row for row in rows["LOOKML_EXPLORE"]}, stderr.getvalue()
+
+    def test_a_file_that_is_not_a_model_can_refine_an_explore_defined_in_a_model(self):
+        explores, stderr = self._stderr_of(
+            **{
+                "retail.model": self.RETAIL,
+                "refinements": 'explore: +orders {\n  label: "Refined"\n  description: "Added"\n}\n',
+            }
+        )
+        self.assertEqual(sorted(explores), [("retail", "orders")])  # no extra row with an empty model name
+        self.assertEqual(explores[("retail", "orders")][2:5], ("retail_orders", "Refined", "Added"))
+        self.assertEqual(explores[("retail", "orders")][6], "retail.model.lkml")  # still the base's file
+        self.assertEqual(stderr, "")
+
+    def test_a_refinement_in_a_file_that_is_not_a_model_applies_to_every_models_copy(self):
+        explores, stderr = self._stderr_of(
+            **{
+                "retail.model": self.RETAIL,
+                "wholesale.model": self.WHOLESALE,
+                "refinements": 'explore: +orders {\n  description: "Shared"\n}\n',
+            }
+        )
+        self.assertEqual(sorted(explores), [("retail", "orders"), ("wholesale", "orders")])
+        self.assertEqual({key: row[4] for key, row in explores.items()}, {key: "Shared" for key in explores})
+        self.assertEqual(stderr, "")
+
+    def test_a_models_own_refinement_wins_over_a_shared_one_whichever_file_sorts_first(self):
+        for shared_name in ("a_shared", "z_shared"):
+            explores, _ = self._stderr_of(
+                **{
+                    "retail.model": self.RETAIL + 'explore: +orders {\n  label: "Retail label"\n}\n',
+                    shared_name: 'explore: +orders {\n  label: "Shared label"\n  description: "Shared"\n}\n',
+                }
+            )
+            row = explores[("retail", "orders")]
+            self.assertEqual((row[3], row[4]), ("Retail label", "Shared"), shared_name)
+
+    def test_a_shared_refinement_reaches_a_copy_made_from_a_shared_base(self):
+        explores, stderr = self._stderr_of(
+            base=self.RETAIL,
+            shared='explore: +orders {\n  description: "Shared"\n}\n',
+            **{"retail.model": 'explore: +orders {\n  label: "Retail label"\n}\n'},
+        )
+        self.assertEqual(explores[("", "orders")][3:5], ("Retail orders", "Shared"))
+        self.assertEqual(explores[("retail", "orders")][3:5], ("Retail label", "Shared"))
+        self.assertEqual(stderr, "")
+
+    def test_a_shared_refinement_reaches_a_model_defined_explore_next_to_a_shared_one(self):
+        explores, stderr = self._stderr_of(
+            shared='explore: orders {\n  label: "Shared"\n}\n',
+            refinements='explore: +orders {\n  description: "Refined"\n}\n',
+            **{"retail.model": 'explore: orders {\n  label: "Retail"\n}\n'},
+        )
+        self.assertEqual({key: row[4] for key, row in explores.items()}, {("", "orders"): "Refined", ("retail", "orders"): "Refined"})
+        self.assertEqual(stderr, "")
+
+    def test_a_refinement_of_an_explore_that_exists_nowhere_still_warns_and_is_kept(self):
+        explores, stderr = self._stderr_of(
+            **{"retail.model": self.RETAIL, "refinements": 'explore: +missing {\n  label: "Lost"\n}\n'}
+        )
+        self.assertEqual(sorted(explores), [("", "missing"), ("retail", "orders")])
+        self.assertIn("explore +missing refines an explore that is not defined in any ingested file", stderr)
+
     def test_the_model_name_is_the_file_name_without_the_model_suffix(self):
         self.assertEqual(lookml._model_name("retail.model.lkml"), "retail")
         self.assertEqual(lookml._model_name("models/eu/retail.model.lkml"), "retail")
@@ -556,6 +636,31 @@ class ParserFailureTests(unittest.TestCase):
             rows, stderr = self._collect("view: bad {\n  dimension: y {\n")
         self.assertEqual(list(rows.views), ["good"])
         self.assertRegex(stderr, r"skipping bad\.view\.lkml: could not parse LookML")
+
+    def test_the_subprocess_fallback_does_not_import_from_the_working_directory(self):
+        # `python -c` puts the working directory first on the import path, so a `lkml.py` next to a checked-out
+        # repository would run instead of the real parser. `-I` (isolated mode) drops it.
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "planted.txt"
+            (Path(tmp) / "lkml.py").write_text(
+                f"open({str(marker)!r}, 'w').write('planted code ran')\nload = lambda text: {{'views': []}}\n"
+            )
+            previous = Path.cwd()
+            try:
+                os.chdir(tmp)
+                parsed = lookml._parse_in_subprocess("view: real { }\n")
+            finally:
+                os.chdir(previous)
+            self.assertFalse(marker.exists(), "the parser imported a module from the working directory")
+        self.assertEqual([view["name"] for view in parsed["views"]], ["real"])
+
+    def test_the_subprocess_fallback_reads_non_ascii_text_whatever_the_system_encoding(self):
+        # `-I` also drops PYTHONIOENCODING, so the child must be told to use UTF-8 itself: under a legacy locale
+        # (the code page on Windows) it decoded the parent's UTF-8 bytes as Latin-1 and corrupted the text.
+        legacy = {"LC_ALL": "en_US.ISO8859-1", "LANG": "en_US.ISO8859-1", "PYTHONUTF8": "0", "PYTHONIOENCODING": ""}
+        with patch.dict(os.environ, legacy):
+            parsed = lookml._parse_in_subprocess('view: v { label: "café – 日本語" }\n')
+        self.assertEqual(parsed["views"][0]["label"], "café – 日本語")
 
     def test_the_timer_is_cleared_and_the_previous_handler_restored(self):
         previous = signal.getsignal(signal.SIGALRM)

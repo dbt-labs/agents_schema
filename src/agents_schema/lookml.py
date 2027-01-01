@@ -78,7 +78,7 @@ LOOKML_EXPLORE = TableSchema(
 
 
 # A `sql` value that contains the start of another block means a missing `;;` made the parser swallow what follows.
-_SWALLOWED_BLOCK = re.compile(r"(?m)^\s*(?:view|explore|dimension|dimension_group|measure|filter|parameter)\s*:\s*[\w.+]+\s*\{")
+_SWALLOWED_BLOCK = re.compile(r"(?m)^[ \t]*(?:view|explore|dimension|dimension_group|measure|filter|parameter)\s*:\s*[\w.+]+\s*\{")
 
 
 @contextlib.contextmanager
@@ -141,15 +141,15 @@ _CHILD_PARSER = (
 
 
 def _parse_in_subprocess(text: str) -> dict:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    # -I keeps the working directory and PYTHON* variables out of the child, which includes PYTHONIOENCODING, so
+    # UTF-8 mode is asked for explicitly: without it the child decodes stdin with the system code page on Windows.
     try:
         done = subprocess.run(
-            [sys.executable, "-c", _CHILD_PARSER],
+            [sys.executable, "-I", "-X", "utf8", "-c", _CHILD_PARSER],
             input=text,
             capture_output=True,
             text=True,
             encoding="utf-8",
-            env=env,
             timeout=_PARSE_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
@@ -250,9 +250,16 @@ def _collect(files: list[Path], base_dir: Path) -> _Rows:
     # always layers on top of its base regardless of which file sorts first.
     for view, rel_path in sorted(views, key=lambda item: _is_refinement(item[0])):
         _merge_view(rows, view, rel_path)
-    for explore, rel_path in sorted(explores, key=lambda item: _is_refinement(item[0])):
+    # Among explore refinements, those in files that are not models go first: they change the shared definition
+    # (or every model's copy of it), and a model's own refinement then layers on top of the result.
+    for explore, rel_path in sorted(explores, key=lambda item: _explore_order(item[0], item[1])):
         _merge_explore(rows, explore, rel_path)
     return rows
+
+
+def _explore_order(explore: dict, rel_path: str) -> tuple[bool, bool]:
+    refinement = _is_refinement(explore)
+    return refinement, refinement and bool(_model_name(rel_path))
 
 
 def _is_refinement(block: dict) -> bool:
@@ -334,7 +341,12 @@ def _merge_explore(rows: _Rows, explore: dict, rel_path: str) -> None:
     row_key = (model, name)
     refinement = _is_refinement(explore)
     props = {key: text for key in _EXPLORE_PROPS if (text := _text(explore.get(key))) is not None}
-    if refinement and row_key in rows.explores:
+    if refinement and not model and (targets := [key for key in rows.explores if key[1] == name]):
+        # The refinement is in a file that is not a model (included into models). Which models include it is not
+        # worked out, so it applies to the shared definition, if any, and to every model's own explore of that name.
+        for key in targets:
+            rows.explores[key].update(props)
+    elif refinement and row_key in rows.explores:
         rows.explores[row_key].update(props)
     elif refinement and model and ("", name) in rows.explores:
         # The base lives in a file that is not a model (included into models); the refinement applies to this
