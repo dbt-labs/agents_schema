@@ -317,3 +317,73 @@ jobs:
 `WAREHOUSE_CREDENTIALS` still needs `type: bigquery`, `project_id`, and
 `auth_method: adc` (see the BigQuery setup details above); it just no longer needs
 a service account key.
+
+### Running the action in your own job
+
+Use the composite action instead of the reusable workflow when your job needs something a called
+workflow cannot give it:
+
+- **Environment-scoped secrets and variables.** GitHub does not allow `environment:` on a job that
+  calls a reusable workflow, so secrets stored in an environment (for example `tst` and `prd`)
+  cannot reach it. A job of your own can set `environment:`.
+- **A Python version other than the default.** The `python-version` input sets the Python that
+  `uv` uses for every step of the action (default `3.12`; Agents Schema supports 3.11 and newer).
+- **Your own steps** before or after the ingestion.
+
+```yaml
+jobs:
+  agents-schema-dbt:
+    runs-on: ubuntu-latest
+    environment: prd
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Agents Schema dbt
+        uses: dbt-labs/agents_schema/.github/actions/agents-schema-dbt@v0
+        with:
+          dbt-project-dir: dbt_project
+          python-version: '3.11'
+        env:
+          WAREHOUSE_CREDENTIALS: ${{ secrets.WAREHOUSE_CREDENTIALS }}
+```
+
+`python-version` also applies to a `dbt-parse-command` you pass to the action, because it runs in
+the same step. If that command runs `uv` inside a project that requires a particular Python (for
+example `requires-python = ">=3.11,<3.12"`), set `python-version` to a version that project
+accepts. Otherwise `uv` fails with "The requested interpreter ... is incompatible with the
+project's Python requirement".
+
+If your credentials live in several environment secrets instead of one, compose
+`WAREHOUSE_CREDENTIALS` in an earlier step of the same job. The value can be JSON, and masking the
+composed string keeps it out of the logs:
+
+```yaml
+      - name: Compose WAREHOUSE_CREDENTIALS
+        env:
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+          SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+          SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+          SNOWFLAKE_PRIVATE_KEY_RAW: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_RAW }}
+          SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          creds="$(jq -nc '{
+            type: "snowflake",
+            account: env.SNOWFLAKE_ACCOUNT,
+            user: env.SNOWFLAKE_USER,
+            warehouse: env.SNOWFLAKE_WAREHOUSE,
+            database: env.SNOWFLAKE_DATABASE,
+            role: env.SNOWFLAKE_ROLE,
+            private_key_pem: env.SNOWFLAKE_PRIVATE_KEY_RAW,
+            private_key_passphrase: env.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE
+          }')"
+          echo "::add-mask::$creds"
+          echo "WAREHOUSE_CREDENTIALS=$creds" >> "$GITHUB_ENV"
+```
+
+The composed value is then available to the later `Agents Schema dbt` step as `WAREHOUSE_CREDENTIALS`,
+so drop its `env:` entry. The other ingestion actions (`agents-schema-looker`, `-omni`, `-osi`,
+`-sigma`, `-skills`, and `-snowflake-semantic`) take the same `python-version` input.

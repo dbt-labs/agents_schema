@@ -18,6 +18,10 @@ inputs:
     description: 'Optional custom command to create target/manifest.json when it is missing'
     required: false
     default: ''
+  python-version:
+    description: 'Python version uv uses to run the Agents Schema CLI (3.11 or newer)'
+    required: false
+    default: '3.12'
 runs:
   using: composite
   steps:
@@ -27,7 +31,7 @@ runs:
     - name: Prepare dbt manifest
       shell: bash
       env:
-        UV_PYTHON: '3.12'
+        UV_PYTHON: ${{ inputs.python-version || '3.12' }}
         AGENTS_SCHEMA_DBT_PROJECT_DIR: ${{ inputs.dbt-project-dir }}
         DBT_PROFILE_NAME: ${{ inputs.dbt-profile-name }}
         DBT_PARSE_COMMAND: ${{ inputs.dbt-parse-command }}
@@ -116,7 +120,7 @@ runs:
     - name: Run dbt ingestion
       shell: bash
       env:
-        UV_PYTHON: '3.12'
+        UV_PYTHON: ${{ inputs.python-version || '3.12' }}
         AGENTS_SCHEMA_DBT_PROJECT_DIR: ${{ inputs.dbt-project-dir }}
       run: |
         uvx --from "$GITHUB_ACTION_PATH/../../.." \

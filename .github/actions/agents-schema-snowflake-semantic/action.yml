@@ -8,6 +8,10 @@ inputs:
       Newline-separated list of fully qualified Snowflake semantic view names,
       for example: MY_DB.MY_SCHEMA.REVENUE_MODEL
     required: true
+  python-version:
+    description: 'Python version uv uses to run the Agents Schema CLI (3.11 or newer)'
+    required: false
+    default: '3.12'
 runs:
   using: composite
   steps:
@@ -17,7 +21,7 @@ runs:
     - name: Run snowflake-semantic ingestion
       shell: bash
       env:
-        UV_PYTHON: '3.12'
+        UV_PYTHON: ${{ inputs.python-version || '3.12' }}
         AGENTS_SCHEMA_SEMANTIC_VIEWS: ${{ inputs.semantic-views }}
       run: |
         args=()
