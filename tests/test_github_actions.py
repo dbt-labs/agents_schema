@@ -19,27 +19,23 @@ WORKFLOW_REFERENCE = re.compile(
 def expected_permissions(workflow_text):
     """The least privilege a reusable workflow needs, decided from what it does, not from what it declares.
 
-    Every workflow reads the repository. Only a workflow that authenticates to Google Cloud with
-    keyless Workload Identity Federation (`google-github-actions/auth`) needs an OIDC token, so only
-    that one gets `id-token: write`.
+    Every workflow reads the repository, and every one runs the CLI, which can authenticate keylessly:
+    to Snowflake with the job's GitHub OIDC token (`auth_method: workload_identity`), and to Google Cloud
+    through `google-github-actions/auth` for BigQuery. Both need the job to be allowed to request an OIDC
+    token, so every reusable workflow gets `id-token: write`, and nothing beyond that.
     """
-    permissions = {"contents": "read"}
-    if "google-github-actions/auth" in workflow_text:
-        permissions["id-token"] = "write"
-    return permissions
+    return {"contents": "read", "id-token": "write"}
 
 
 class GitHubActionsTests(unittest.TestCase):
     def test_reusable_workflows_declare_least_privilege_permissions(self):
-        # Each reusable workflow must declare exactly the permissions it needs: read-only contents, plus
-        # `id-token: write` if and only if it authenticates with Workload Identity Federation. A missing
-        # `id-token` would break keyless auth; an unneeded one hands a job a token it never uses.
+        # Each reusable workflow must declare exactly the permissions it needs: read-only contents plus
+        # `id-token: write` for keyless Workload Identity Federation, which every one supports (Snowflake
+        # through the OIDC token, BigQuery through google-github-actions/auth). A missing `id-token` breaks
+        # keyless auth without any other sign than a failed login; anything broader is not needed.
         workflows = sorted(WORKFLOW_ROOT.glob("agents-schema-*.yml"))
 
         self.assertTrue(workflows)
-        federated = [w for w in workflows if "google-github-actions/auth" in w.read_text()]
-        self.assertTrue(federated, "expected at least one workflow that uses keyless Google auth")
-        self.assertLess(len(federated), len(workflows), "expected at least one workflow without it")
         for workflow in workflows:
             text = workflow.read_text()
             with self.subTest(workflow=workflow.name):

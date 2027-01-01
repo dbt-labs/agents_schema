@@ -279,10 +279,12 @@ tag such as `v0` moves to a newer release.
 
 #### Required workflow permissions
 
-The reusable workflows request `contents: read` and, for the optional Workload Identity
-Federation, `id-token: write`. A called workflow cannot be granted more than its caller, so the
-calling workflow (or job) must include the block below. (`agents-schema-snowflake-semantic` needs only
-`contents: read`; granting `id-token: write` to it is harmless.)
+Every reusable workflow requests `contents: read` and, for the optional Workload Identity
+Federation (Snowflake with `auth_method: workload_identity`, BigQuery with the `workload-identity-provider`
+input), `id-token: write`. A called workflow cannot be granted more than its caller, so the
+calling workflow (or job) must include the block below. That includes
+`agents-schema-snowflake-semantic`: Snowflake's keyless login needs the job's OIDC token, so the workflow
+cannot use it unless it is granted.
 
 ```yaml
 permissions:
