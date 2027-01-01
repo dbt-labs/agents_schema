@@ -14,6 +14,12 @@ inputs:
     description: 'Optional dbt target to use for managed dbt parse'
     required: false
     default: ''
+  dbt-version:
+    description: >
+      dbt version for managed dbt parse: empty or '1' for the latest dbt-core 1.x, '2' for the latest
+      dbt 2.x, or a version such as '1.10', '1.12.7', or '2.0.13' to pin it
+    required: false
+    default: ''
   dbt-parse-command:
     description: 'Optional custom command to create target/manifest.json when it is missing'
     required: false
@@ -32,10 +38,32 @@ runs:
         DBT_PROFILE_NAME: ${{ inputs.dbt-profile-name }}
         DBT_PARSE_COMMAND: ${{ inputs.dbt-parse-command }}
         DBT_TARGET: ${{ inputs.dbt-target }}
+        DBT_VERSION: ${{ inputs.dbt-version }}
       run: |
         # dbt reads DBT_TARGET itself. Unset, it is "no target"; an empty value is not: dbt 2 looks up a
         # target named '' and fails. Pass it on to the parse command only when a target was given.
         [ -n "${DBT_TARGET:-}" ] || unset DBT_TARGET
+
+        # dbt-version picks the dbt that managed parse runs. Empty or 1 is the latest dbt-core 1.x, 2 is the
+        # latest dbt 2.x, and a version pins it (1.10 means any 1.10 patch; 1.12.7 is exact). dbt-core 1.x and
+        # dbt 2.x are different PyPI packages, so the package is named explicitly (a bare `uvx dbt` resolves to
+        # dbt 2 and mixing the two corrupts the environment). Checked even when unused, so a typo is caught.
+        dbt_version="${DBT_VERSION:-}"
+        case "$dbt_version" in
+          ''|1) dbt_major=1; dbt_package='dbt-core<2' ;;
+          2)    dbt_major=2; dbt_package='dbt>=2,<3' ;;
+          *)
+            if [[ "$dbt_version" =~ ^[12](\.[0-9]+){1,2}$ || "$dbt_version" =~ ^[12](\.[0-9]+)?\.\*$ ]]; then
+              dbt_major="${dbt_version:0:1}"
+              # A bare X.Y is X.Y.*: '==1.12' alone would mean exactly 1.12.0.
+              [[ "$dbt_version" =~ ^[12]\.[0-9]+$ ]] && dbt_version="$dbt_version.*"
+              if [ "$dbt_major" = 1 ]; then dbt_package="dbt-core==$dbt_version"; else dbt_package="dbt==$dbt_version"; fi
+            else
+              echo "::error title=Invalid dbt-version::dbt-version must be empty, 1, 2, or a version such as 1.10, 1.12.7, 2.0.13, or 2.0.* (got '$DBT_VERSION')." >&2
+              exit 1
+            fi
+            ;;
+        esac
 
         project_dir="$AGENTS_SCHEMA_DBT_PROJECT_DIR"
         manifest_path="$project_dir/target/manifest.json"
@@ -44,6 +72,7 @@ runs:
 
         if [ -f "$manifest_path" ]; then
           echo "Using existing dbt manifest at $manifest_path"
+          [ -z "${DBT_VERSION:-}" ] || echo "dbt-version is used only by managed parse and is ignored here."
           exit 0
         fi
 
@@ -71,6 +100,7 @@ runs:
 
         if [ -n "${DBT_PARSE_COMMAND:-}" ]; then
           echo "Running custom dbt parse command"
+          [ -z "${DBT_VERSION:-}" ] || echo "dbt-version is used only by managed parse and is ignored here."
           eval "$DBT_PARSE_COMMAND"
         elif [ -n "${DBT_PROFILES_YML:-}" ] && [ -n "${DBT_PROFILE_NAME:-}" ]; then
           dbt_args=(
@@ -82,10 +112,17 @@ runs:
             dbt_args+=(--target "$DBT_TARGET")
           fi
 
-          if [ -f "$project_dir/packages.yml" ] || [ -f "$project_dir/dependencies.yml" ]; then
-            uvx --from dbt-core --with "$DBT_ADAPTER_PACKAGE" dbt deps "${dbt_args[@]}"
+          # dbt-core 1.x needs the adapter installed next to it. dbt 2 ships its adapters, so it takes none.
+          dbt_run=(uvx --from "$dbt_package")
+          if [ "$dbt_major" = 1 ]; then
+            dbt_run+=(--with "$DBT_ADAPTER_PACKAGE")
           fi
-          uvx --from dbt-core --with "$DBT_ADAPTER_PACKAGE" dbt parse "${dbt_args[@]}" --no-partial-parse
+          echo "Running managed dbt parse with $dbt_package"
+
+          if [ -f "$project_dir/packages.yml" ] || [ -f "$project_dir/dependencies.yml" ]; then
+            "${dbt_run[@]}" dbt deps "${dbt_args[@]}"
+          fi
+          "${dbt_run[@]}" dbt parse "${dbt_args[@]}" --no-partial-parse
         else
           echo "::error title=Missing dbt manifest::No dbt manifest was found at $manifest_path." >&2
           echo "Agents Schema can ingest dbt from an existing manifest, run managed dbt parse, or run a custom parse command." >&2
@@ -102,7 +139,7 @@ runs:
             echo "Managed parse is unavailable because dbt-profile-name is missing." >&2
           fi
 
-          echo "Example managed parse inputs: dbt-profile-name: analytics, dbt-target: prod" >&2
+          echo "Example managed parse inputs: dbt-profile-name: analytics, dbt-target: prod (and dbt-version: '2' to use dbt 2)" >&2
           echo "Example custom dbt-parse-command:" >&2
           echo "uvx --from dbt-core --with <dbt-adapter-package> dbt parse --project-dir $project_dir --profiles-dir \"$profiles_dir\" --no-partial-parse" >&2
           exit 1

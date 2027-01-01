@@ -182,7 +182,8 @@ this order:
    another job of your workflow is not available to it.
 2. **A custom parse command.** If `dbt-parse-command` is set, the workflow runs it to create the manifest.
 3. **Managed parse.** If the `DBT_PROFILES_YML` secret and `dbt-profile-name` are set, the workflow runs
-   `dbt deps` (when the project has a `packages.yml` or `dependencies.yml`) and `dbt parse` for you.
+   `dbt deps` (when the project has a `packages.yml` or `dependencies.yml`) and `dbt parse` for you,
+   with dbt 1 by default or dbt 2 if you set `dbt-version`.
    See [Generating the manifest in the workflow](#generating-the-manifest-in-the-workflow).
 
 If none of these applies, the job fails with an error that lists the options. The example below uses
@@ -252,8 +253,25 @@ jobs:
 - The adapter package is chosen from the target's `type`: `bigquery` uses `dbt-bigquery`, `clickhouse`
   uses `dbt-clickhouse`, `databricks` uses `dbt-databricks`, and `snowflake` uses `dbt-snowflake`. Any
   other type is rejected.
-- Managed parse runs `dbt-core` 1.x with that adapter (these adapters require `dbt-core<2`). A manifest
-  that already exists always wins, so remove the committed one if you want the workflow to regenerate it.
+- By default managed parse runs the latest `dbt-core` 1.x with that adapter (these adapters require
+  `dbt-core<2`). A manifest that already exists always wins, so remove the committed one if you want the
+  workflow to regenerate it.
+- `dbt-version` chooses which dbt managed parse runs. It is optional; leave it unset for the latest
+  dbt-core 1.x.
+
+  | `dbt-version` | Runs |
+  |---|---|
+  | unset, or `'1'` | the latest `dbt-core` 1.x, with the adapter for the target's `type` |
+  | `'1.10'` | the latest `dbt-core` 1.10 patch release |
+  | `'1.12.7'` | exactly `dbt-core` 1.12.7 |
+  | `'2'` | the latest `dbt` 2.x (dbt 2 includes its adapters, so none is installed) |
+  | `'2.0'`, `'2.0.13'` | the latest 2.0 patch release, or exactly 2.0.13 |
+
+  Use a version to match the dbt your project already runs, or to stop the workflow from moving to a
+  newer release. A value that is not one of these forms (such as `latest` or `3`) fails the job before
+  anything runs. `dbt-version` is used only by managed parse: an existing manifest or a
+  `dbt-parse-command` takes precedence and the value is ignored. The profile's `type` must still be one
+  of the four above when you use dbt 2.
 - To use a different command, set `dbt-parse-command`. It takes precedence over managed parse and runs
   with `bash` from the repository root, so it must write `<dbt-project-dir>/target/manifest.json`: pass
   `--project-dir` (for `dbt-project-dir: dbt_project`, use `--project-dir dbt_project`). When
@@ -265,8 +283,8 @@ jobs:
 
 #### Manifests from dbt 2
 
-You can generate the manifest with dbt 2 (the `dbt` package on PyPI, a Rust-based engine) by using
-`dbt-parse-command`, and the workflow ingests it:
+dbt 2 (the `dbt` package on PyPI, a Rust-based engine) is supported for managed parse. Set
+`dbt-version` to `'2'`, or to a version such as `'2.0.13'` to pin it:
 
 ```yaml
 permissions:
@@ -278,19 +296,23 @@ jobs:
     uses: dbt-labs/agents_schema/.github/workflows/agents-schema-dbt.yml@v0
     with:
       dbt-project-dir: dbt_project
-      dbt-parse-command: >-
-        uvx --from "dbt==2.0.13" dbt parse --project-dir dbt_project
-        --profiles-dir "$RUNNER_TEMP/agents-schema-dbt-profiles" --no-partial-parse
+      dbt-profile-name: analytics
+      dbt-version: '2'
     secrets:
       WAREHOUSE_CREDENTIALS: ${{ secrets.WAREHOUSE_CREDENTIALS }}
       DBT_PROFILES_YML: ${{ secrets.DBT_PROFILES_YML }}
 ```
 
+You can also create the manifest yourself with `dbt-parse-command`, for example
+`uvx --from "dbt==2.0.13" dbt parse --project-dir dbt_project --profiles-dir "$RUNNER_TEMP/agents-schema-dbt-profiles" --no-partial-parse`,
+and the workflow ingests it.
+
 Agents Schema reads the same manifest fields from both. On a sample project, dbt 2.0.13 and dbt-core 1.12.7 produced identical
 `AGENTS.DBT_*` rows with BigQuery, Snowflake, Databricks, ClickHouse, and DuckDB profiles. One
-difference to know about: dbt 2 requires `meta` under `config:`. A top-level `meta:` key on a model
-or column is an error (`dbt parse` exits with status 1), and the value is left out of the manifest,
-so it does not reach `meta` in `AGENTS.DBT_MODEL` or `AGENTS.DBT_COLUMN`.
+difference to know about: dbt 2 requires model and column properties such as `meta` and `tags` under
+`config:`. A top-level `meta:` or `tags:` key on a model or column is an error (`dbt parse` exits with
+status 1), and a top-level `meta:` value is left out of the manifest, so it does not reach `meta` in
+`AGENTS.DBT_MODEL` or `AGENTS.DBT_COLUMN`. Move them under `config:` before you switch a project to dbt 2.
 
 ### Using Workload Identity Federation
 

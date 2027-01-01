@@ -17,6 +17,15 @@ on:
         type: string
         required: false
         default: ''
+      dbt-version:
+        description: >
+          dbt version for managed dbt parse: empty or '1' for the latest dbt-core 1.x, '2' for the
+          latest dbt 2.x, or a version such as '1.10', '1.12.7', or '2.0.13' to pin it. Used only by
+          managed parse (dbt-profile-name with DBT_PROFILES_YML), not by an existing manifest or
+          dbt-parse-command.
+        type: string
+        required: false
+        default: ''
       dbt-parse-command:
         description: 'Optional custom command to create target/manifest.json when it is missing'
         type: string
@@ -74,6 +83,7 @@ jobs:
           dbt-profile-name: ${{ inputs.dbt-profile-name }}
           dbt-target: ${{ inputs.dbt-target }}
           dbt-parse-command: ${{ inputs.dbt-parse-command }}
+          dbt-version: ${{ inputs.dbt-version }}
         env:
           WAREHOUSE_CREDENTIALS: ${{ secrets.WAREHOUSE_CREDENTIALS }}
           DBT_PROFILES_YML: ${{ secrets.DBT_PROFILES_YML }}
