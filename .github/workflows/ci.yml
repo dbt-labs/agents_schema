@@ -1,0 +1,66 @@
+name: CI
+
+# Runs the test suite and basic checks on every pull request and on every push to main.
+# It needs no secrets and only reads the repository, so it is safe for pull requests from forks.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A new push to a pull request cancels its older run; runs on main are never cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The versions pyproject.toml lists as supported.
+        python-version: ['3.11', '3.12', '3.13']
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        # --locked fails when uv.lock is out of date with pyproject.toml.
+        run: uv sync --locked
+
+      - name: Run tests
+        run: uv run pytest -q
+
+  lint:
+    name: Lint and lockfile
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check that uv.lock is up to date
+        run: uv lock --check
+
+      - name: Lint
+        # Syntax errors, undefined names, unused imports and similar mistakes (ruff E4, E7, E9, F).
+        run: uvx ruff@0.17.8 check --select E4,E7,E9,F src tests
