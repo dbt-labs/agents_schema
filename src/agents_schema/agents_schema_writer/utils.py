@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import datetime
 import json
+import math
 from typing import Any, Iterable
 
 from agents_schema.config import ConfigError
@@ -8,15 +10,74 @@ from agents_schema.config import ConfigError
 from .schema import Column, RowScope, TableSchema
 
 
+_DATE_TYPES = (datetime.date, datetime.time)  # datetime.datetime is a date
+
+
+def json_safe(value: Any) -> Any:
+    """`value` with everything JSON cannot hold turned into something it can, so encoding never raises.
+
+    Rows come from YAML, which yields more than JSON has: an unquoted `2024-01-15` is a `date`, `2024-01-15: x`
+    has a date as a key, `!!set` gives a set and `.nan` a float that is not a number. `json.dumps` rejects them,
+    and it would do so after the tables were already replaced. Dates become ISO text, keys become text, sets
+    become sorted lists, a non-finite float becomes its name, and any other unknown type becomes `str(value)`.
+    Values JSON already holds are returned unchanged.
+    """
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, dict):
+        return {_json_key(key): json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((json_safe(item) for item in value), key=str)
+    if isinstance(value, _DATE_TYPES):
+        return value.isoformat()
+    return str(value)
+
+
+def _json_key(key: Any) -> str:
+    """An object key as JSON writes it: `json.dumps({True: 1})` gives `{"true": 1}`, a date gives its ISO form."""
+    if isinstance(key, str):
+        return key
+    if key is None or isinstance(key, bool):
+        return json.dumps(key)
+    if isinstance(key, _DATE_TYPES):
+        return key.isoformat()
+    return str(key)
+
+
+def json_text(value: Any) -> str:
+    """`value` as JSON text; never raises (see `json_safe`)."""
+    return json.dumps(json_safe(value))
+
+
+def text_value(value: Any) -> Any:
+    """A value for a text column: dates as ISO text and containers as JSON text, anything else unchanged.
+
+    YAML fields such as `label` or `description` are usually strings, but can be a date, a list or a mapping.
+    A driver may refuse to bind those to a string column, or (ClickHouse) store a Python repr.
+    """
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        return json_text(value)
+    if isinstance(value, _DATE_TYPES):
+        return value.isoformat()
+    return value
+
+
 def bind_json_rows(table: TableSchema, rows: Iterable[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    text_indexes = {index for index, column in enumerate(table.columns) if column.kind in {"text", "varchar"}}
     bind_rows = []
     for row in rows:
         bind_row = []
         for index, value in enumerate(row):
             if index in table.array_indexes:
-                bind_row.append(json.dumps(value or []))
+                bind_row.append(json_text(value or []))
             elif index in table.json_indexes:
-                bind_row.append(json.dumps(value or {}))
+                bind_row.append(json_text(value or {}))
+            elif index in text_indexes:
+                bind_row.append(text_value(value))
             else:
                 bind_row.append(value)
         bind_rows.append(tuple(bind_row))
@@ -36,7 +97,9 @@ def primary_key_rows(table: TableSchema, rows: Iterable[tuple[Any, ...]]) -> lis
     primary_key_indexes = [
         index for index, column in enumerate(table.columns) if column.name in table.primary_key
     ]
-    return [tuple(row[index] for index in primary_key_indexes) for row in rows]
+    # Key values are normalized like the same values written to the table, or a key written as text could
+    # never be matched again by the delete that precedes the next insert.
+    return [tuple(text_value(row[index]) for index in primary_key_indexes) for row in rows]
 
 
 def scope_terms(scope: RowScope | None) -> list[tuple[str, str, str]]:
@@ -64,9 +127,20 @@ def check_rows_in_scope(table: TableSchema, rows: list[tuple[Any, ...]], scope: 
 
 def rows_json_for_table(table: TableSchema, rows: Iterable[tuple[Any, ...]]) -> list[dict[str, Any]]:
     return [
-        {column.name: value for column, value in zip(table.columns, row, strict=True)}
+        {column.name: _json_row_value(column, value) for column, value in zip(table.columns, row, strict=True)}
         for row in rows
     ]
+
+
+def _json_row_value(column: Column, value: Any) -> Any:
+    """A value for a BigQuery load job, which serializes the rows itself and so must be given JSON-safe values."""
+    if column.kind in {"json", "variant"}:
+        return json_safe(value)
+    if column.kind == "array" and isinstance(value, (list, tuple)):
+        return [item if isinstance(item, str) else json_text(item) for item in value]
+    if column.kind in {"text", "varchar"}:
+        return text_value(value)
+    return value
 
 
 def databricks_placeholder(column: Column) -> str:
