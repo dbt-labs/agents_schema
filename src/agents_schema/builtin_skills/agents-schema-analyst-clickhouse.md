@@ -38,12 +38,15 @@ that instruction in `AGENTS.*` and follow it — not to guess a formula, table, 
    their overview/guidance rows. Only query tables for providers that actually appear here.
 
 2. **Find the metric.** Search the semantic definition tables for keywords from the question
-   and read `description`, `ai_context`, and the formula (`expression` for OSI, `sql` for LookML).
+   and read `description`, `ai_context`, and the formula (`expressions` for OSI, `sql` for LookML).
    Substitute a keyword from the question for `<keyword>`:
    ```sql
-   SELECT name, description, ai_context, expressions
-   FROM AGENTS.OSI_METRIC
-   WHERE lower(coalesce(name,'')||' '||coalesce(description,'')||' '||coalesce(toString(ai_context),''))
+   SELECT m.name, m.description, m.ai_context,
+          JSONExtractString(e, 'dialect')    AS dialect,
+          JSONExtractString(e, 'expression') AS expression
+   FROM AGENTS.OSI_METRIC AS m
+   LEFT ARRAY JOIN m.expressions AS e
+   WHERE lower(coalesce(m.name,'')||' '||coalesce(m.description,'')||' '||coalesce(toString(m.ai_context),''))
          LIKE '%<keyword>%';
    ```
    Use `AGENTS.LOOKML_MEASURE` (`sql`, `description`, `ai_context`) when the provider is LookML.
@@ -52,8 +55,13 @@ that instruction in `AGENTS.*` and follow it — not to guess a formula, table, 
    that are one standard aggregation of one column, so no match there does not prove the metric is undefined in Sigma.
    **If no rows match, stop and tell the user** — do not proceed to Step 3 without a metric
    definition. Try a shorter or alternate keyword if the first search returns nothing.
-   OSI `expressions` holds a list of `{dialect, expression}` entries — prefer a `clickhouse`
-   dialect entry when present, otherwise use the `ansi` or default entry.
+   OSI `expressions` holds one `{dialect, expression}` entry per dialect, stored as one JSON text per array
+   element; the query above turns them into one row per dialect (a metric with no entries still appears once,
+   with empty values). `dialect` is one of `ANSI_SQL`, `SNOWFLAKE`, `DATABRICKS`, `MDX`, `TABLEAU`, or `MAQL` —
+   there is no ClickHouse dialect. Use the `expression` of the `ANSI_SQL` row, and only if it is valid ClickHouse
+   SQL. `SNOWFLAKE` and `DATABRICKS` rows are written in those engines' SQL, and `MDX`, `TABLEAU`, and `MAQL` are
+   not SQL, so do not run them. If there is no usable `ANSI_SQL` row, say so instead of translating or guessing.
+   `AGENTS.OSI_FIELD.expressions` works the same way.
 
 3. **Resolve the physical table and its rules.** Find the source table and every query caveat
    in the dataset/view metadata, and obey each `ai_context` instruction exactly:
@@ -82,8 +90,8 @@ that instruction in `AGENTS.*` and follow it — not to guess a formula, table, 
    (e.g. `sum(value * Sign)`); `argMax` alone is not the collapsing semantic. Plain `MergeTree`
    and views need no special handling.
 
-5. **Translate the formula to SQL.** OSI `expression` is usually plain SQL (e.g. `SUM(amount)`)
-   — use it as-is against the resolved table. For LookML `sql`: `${TABLE}.col` → `col`;
+5. **Translate the formula to SQL.** The `expression` of the OSI `ANSI_SQL` entry chosen in Step 2 is usually
+   plain SQL (e.g. `SUM(amount)`) — use it as-is against the resolved table. For LookML `sql`: `${TABLE}.col` → `col`;
    `${other_field}` → look that field up and substitute recursively; `{% if %}…{% else %} X {% endif %}`
    → use the `{% else %}` branch. For Omni `sql`, resolve any Omni field references in the expression.
    Preserve identifier spelling and use the warehouse's quoting rules.
@@ -106,8 +114,9 @@ that instruction in `AGENTS.*` and follow it — not to guess a formula, table, 
    concat is `||` or `concat()`. On ClickHouse 25.3+ the `meta` columns are native JSON with
    direct path access (`meta.owner`); on older servers they are `String` holding JSON text, so
    use `JSONExtractString(meta, 'owner')` (check with `SELECT toTypeName(meta) FROM ... LIMIT 1`
-   if unsure). Array columns such as OSI `expressions` hold JSON text per element: read fields
-   with `JSONExtractString(expressions[1], 'dialect')`. `ai_context` is usually a single-element
+   if unsure). Array columns such as OSI `expressions` hold JSON text per element: unpack them with `ARRAY JOIN` as in
+   Step 2, or keep one dialect with `arrayFilter(x -> JSONExtractString(x, 'dialect') = 'ANSI_SQL', expressions)`.
+   Do not use `expressions[1]`: it is only the first entry, which may be another dialect. `ai_context` is usually a single-element
    array holding either plain text or one JSON object (structured OSI context — read fields with
    `JSONExtractString(ai_context[1], 'instructions')`).
 
