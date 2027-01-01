@@ -849,6 +849,47 @@ semantic_model:
         self.assertEqual(json_safe([float("nan"), float("inf"), -float("inf")]), ["nan", "inf", "-inf"])
         self.assertEqual(json_safe(b"raw"), "b'raw'")  # any other type: its text, rather than a crash
 
+    def test_keys_whose_text_collides_both_survive(self):
+        import yaml
+
+        from agents_schema.agents_schema_writer.utils import json_safe, json_text
+
+        doc = yaml.safe_load('2024-01-15: date value\n"2024-01-15": text value\n1: int value\n"1": other text\n')
+        self.assertEqual(
+            json_safe(doc),
+            {
+                "2024-01-15 (date)": "date value",
+                "2024-01-15": "text value",
+                "1 (int)": "int value",
+                "1": "other text",
+            },
+        )
+        # the text key keeps its name whichever comes first
+        self.assertEqual(json_safe({"1": "a", 1: "b"}), {"1": "a", "1 (int)": "b"})
+        self.assertEqual(json_safe({1: "b", "1": "a"}), {"1 (int)": "b", "1": "a"})
+        # without a collision nothing is renamed, and the result is valid JSON
+        self.assertEqual(json_safe({1: "a", "x": "b"}), {"1": "a", "x": "b"})
+        self.assertEqual(json_text({1: "a", "1": "b"}), '{"1 (int)": "a", "1": "b"}')
+
+    def test_a_set_is_written_in_the_same_order_whatever_order_it_iterates_in(self):
+        # `1` and `"1"` tie on their text, so the order used to come from set iteration, which changes with the
+        # hash seed between processes. A set that yields its items in a chosen order stands in for that.
+        from agents_schema.agents_schema_writer.utils import json_safe, json_text, text_value
+
+        class Yields(set):
+            def __init__(self, *order):
+                super().__init__(order)
+                self.order = order
+
+            def __iter__(self):
+                return iter(self.order)
+
+        forward, backward = Yields(1, "1", 2, "2", "x"), Yields("x", "2", 2, "1", 1)
+        self.assertEqual(json_safe(forward), json_safe(backward))
+        self.assertEqual(json_safe(forward), ["1", 1, "2", 2, "x"])  # on a tie the JSON decides: "1" before 1
+        self.assertEqual(json_text(forward), json_text(backward))
+        self.assertEqual(text_value(forward), text_value(backward))  # what a primary key is written as
+
     def test_a_container_that_contains_itself_is_cut_at_the_repeat_instead_of_recursing(self):
         import yaml
 

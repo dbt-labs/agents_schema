@@ -44,12 +44,33 @@ def _json_safe(value: Any, path: set[int]) -> Any:
     path.add(id(value))
     try:
         if isinstance(value, dict):
-            return {_json_key(key): _json_safe(item, path) for key, item in value.items()}
+            return _json_object(value, path)
         if isinstance(value, (list, tuple)):
             return [_json_safe(item, path) for item in value]
-        return sorted((_json_safe(item, path) for item in value), key=str)
+        # Sorted so the text is the same in every process; `1` and `"1"` tie on their text, so the JSON breaks it.
+        return sorted((_json_safe(item, path) for item in value), key=lambda item: (str(item), json.dumps(item)))
     finally:
         path.discard(id(value))
+
+
+def _json_object(value: dict, path: set[int]) -> dict[str, Any]:
+    """A mapping with JSON keys. Two keys that would end up with the same text both survive.
+
+    YAML can hold `2024-01-15` and `"2024-01-15"` as different keys. A key that is already text keeps its name;
+    a key that is not text and collides with another gets its type added, for example `2024-01-15 (date)`.
+    """
+    used = {key for key in value if isinstance(key, str)}  # text keys keep their names, wherever they are
+    result: dict[str, Any] = {}
+    for key, item in value.items():
+        name = _json_key(key)
+        if not isinstance(key, str):
+            if name in used:
+                name = f"{name} ({type(key).__name__})"
+                while name in used:
+                    name += "_"
+            used.add(name)
+        result[name] = _json_safe(item, path)
+    return result
 
 
 def _json_key(key: Any) -> str:
