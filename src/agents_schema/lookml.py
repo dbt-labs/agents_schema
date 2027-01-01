@@ -78,7 +78,7 @@ LOOKML_EXPLORE = TableSchema(
 
 
 # A `sql` value that contains the start of another block means a missing `;;` made the parser swallow what follows.
-_SWALLOWED_BLOCK = re.compile(r"(?m)^\s*(?:view|explore|dimension|dimension_group|measure|filter|parameter)\s*:\s*[\w.+]+\s*\{")
+_SWALLOWED_BLOCK = re.compile(r"(?m)^[ \t]*(?:view|explore|dimension|dimension_group|measure|filter|parameter)\s*:\s*[\w.+]+\s*\{")
 
 
 @contextlib.contextmanager
@@ -144,7 +144,7 @@ def _parse_in_subprocess(text: str) -> dict:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     try:
         done = subprocess.run(
-            [sys.executable, "-c", _CHILD_PARSER],
+            [sys.executable, "-I", "-c", _CHILD_PARSER],
             input=text,
             capture_output=True,
             text=True,
@@ -250,9 +250,16 @@ def _collect(files: list[Path], base_dir: Path) -> _Rows:
     # always layers on top of its base regardless of which file sorts first.
     for view, rel_path in sorted(views, key=lambda item: _is_refinement(item[0])):
         _merge_view(rows, view, rel_path)
-    for explore, rel_path in sorted(explores, key=lambda item: _is_refinement(item[0])):
+    # Among explore refinements, those in files that are not models go first: they change the shared definition
+    # (or every model's copy of it), and a model's own refinement then layers on top of the result.
+    for explore, rel_path in sorted(explores, key=lambda item: _explore_order(item[0], item[1])):
         _merge_explore(rows, explore, rel_path)
     return rows
+
+
+def _explore_order(explore: dict, rel_path: str) -> tuple[bool, bool]:
+    refinement = _is_refinement(explore)
+    return refinement, refinement and bool(_model_name(rel_path))
 
 
 def _is_refinement(block: dict) -> bool:
@@ -340,6 +347,11 @@ def _merge_explore(rows: _Rows, explore: dict, rel_path: str) -> None:
         # The base lives in a file that is not a model (included into models); the refinement applies to this
         # model's copy of it, and the shared definition stays as it is.
         rows.explores[row_key] = {**rows.explores[("", name)], **props}
+    elif refinement and not model and (copies := [key for key in rows.explores if key[1] == name and key[0]]):
+        # The refinement is in a file that is not a model (included into models) and the base is in a model
+        # file. Which models include the refinement is not worked out, so it applies to every model's copy.
+        for key in copies:
+            rows.explores[key].update(props)
     else:
         if refinement:
             _warn(
