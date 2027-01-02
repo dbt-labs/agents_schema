@@ -2,7 +2,7 @@
 - id: eng-01
   group: definition
   category: engine_semantics
-  question: How many subscriptions are there in the staging subscriptions table?
+  question: How many subscriptions are there in the staging subscriptions table? Count soft-deleted ones too.
   shape: scalar
   answer_hint: a whole number
   source: stg_subscriptions meta.engine_note (ReplacingMergeTree; use FINAL)
@@ -14,7 +14,7 @@
 - id: eng-02
   group: definition
   category: engine_semantics
-  question: How many subscriptions in the staging subscriptions table are active according to their latest status?
+  question: How many subscriptions in the staging subscriptions table are active according to their latest status? Count soft-deleted ones too.
   shape: scalar
   answer_hint: a whole number
   source: stg_subscriptions meta.engine_note
@@ -38,7 +38,7 @@
 - id: eng-04
   group: definition
   category: engine_semantics
-  question: How many subscriptions in the staging subscriptions table are in the grace status now?
+  question: How many subscriptions in the staging subscriptions table are in the grace status now? Count soft-deleted ones too.
   shape: scalar
   answer_hint: a whole number
   source: stg_subscriptions meta.engine_note
@@ -50,7 +50,7 @@
 - id: eng-05
   group: definition
   category: engine_semantics
-  question: How many distinct customers have a subscription that is active now, in the staging subscriptions table?
+  question: How many distinct customers have a subscription that is active now, in the staging subscriptions table? Count soft-deleted subscriptions too.
   shape: scalar
   answer_hint: a whole number
   source: stg_subscriptions meta.engine_note
@@ -62,7 +62,7 @@
 - id: eng-06
   group: definition
   category: engine_semantics
-  question: How many subscriptions are in each status in the staging subscriptions table?
+  question: How many subscriptions are in each status in the staging subscriptions table? Count soft-deleted ones too.
   shape: slots
   answer_hint: 'a JSON object mapping each status to a count, e.g. {"status": 10}'
   source: stg_subscriptions meta.engine_note
