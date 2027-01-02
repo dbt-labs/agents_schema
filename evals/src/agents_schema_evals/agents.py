@@ -72,6 +72,13 @@ def system_prompt(arm: Arm) -> str:
     return prompt
 
 
+class FatalAgentError(RuntimeError):
+    """Every later run would fail the same way (bad credential, unknown model): stop the run instead of recording it."""
+
+
+FATAL_API_ERRORS = ("AuthenticationError", "PermissionDeniedError", "NotFoundError")
+
+
 @dataclass
 class Usage:
     input_tokens: int = 0
@@ -147,6 +154,8 @@ class ClaudeAgent:
                     cache_control={"type": "ephemeral"},
                 )
             except Exception as exc:  # typed API errors, network failures: the run did not happen
+                if type(exc).__name__ in FATAL_API_ERRORS:
+                    raise FatalAgentError(f"{type(exc).__name__}: {str(exc)[:300]}") from exc
                 traj.error = f"{type(exc).__name__}: {str(exc)[:300]}"
                 break
             traj.usage.add(getattr(response, "usage", None))

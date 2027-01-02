@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .agents import Agent, ClaudeAgent, ScriptedAgent, Trajectory
+from .agents import Agent, ClaudeAgent, FatalAgentError, ScriptedAgent, Trajectory
 from .arms import ARMS, EVAL_PASSWORD
 from .clickhouse import Connection
 from .grading import grade_answer, rows_to_value
@@ -130,7 +130,11 @@ def main(argv: list[str] | None = None) -> int:
                     if is_model and spent >= args.budget_usd:
                         print(f"stopped: estimated spend ${spent:.2f} reached the budget of ${args.budget_usd:.2f}", file=sys.stderr)
                         return 2
-                    rec = run_one(agent, q, arm, run, conn, answers)
+                    try:
+                        rec = run_one(agent, q, arm, run, conn, answers)
+                    except FatalAgentError as exc:
+                        print(f"stopped: {exc}\nNothing was recorded for this run; fix the credential or model id and rerun the same command.", file=sys.stderr)
+                        return 3
                     spent += estimate_cost(args.agent, rec)
                     fh.write(json.dumps(rec, default=str) + "\n")
                     fh.flush()

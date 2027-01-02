@@ -122,6 +122,15 @@ class LoopTests(unittest.TestCase):
         self.assertIn("overloaded", traj.error)
         self.assertFalse(traj.final.ok)
 
+    def test_a_bad_credential_stops_the_run_instead_of_being_recorded(self):
+        from agents_schema_evals.agents import FatalAgentError
+
+        class AuthenticationError(Exception):
+            pass
+
+        with self.assertRaises(FatalAgentError):
+            self.run_agent([AuthenticationError("401 invalid x-api-key")])
+
     def test_max_tokens_is_an_error(self):
         traj, _, _ = self.run_agent([reply(text_block("{"), stop="max_tokens")])
         self.assertEqual(traj.error, "stop_reason=max_tokens")
