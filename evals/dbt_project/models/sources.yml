@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Tables as loaded from the billing and support systems.
+    tables:
+      - name: customers
+      - name: plans
+      - name: subscriptions
+      - name: invoices
+      - name: payments
+      - name: refunds
+      - name: usage_events
+      - name: support_tickets

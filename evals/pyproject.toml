@@ -1,0 +1,31 @@
+[project]
+name = "agents-schema-evals"
+version = "0.0.0"
+description = "Eval of the AGENTS schema and analyst skill (design: DESIGN.md). Not part of the published agents-schema package."
+requires-python = ">=3.11"
+dependencies = [
+    "agents-schema",
+    "clickhouse-connect>=0.8.0",
+    "dbt-core>=1.8,<2",
+    "dbt-clickhouse>=1.8",
+    "pyyaml>=6.0",
+    "anthropic>=0.60",
+    "mcp>=1.0,<2",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv.sources]
+agents-schema = { path = "..", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agents_schema_evals"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["clickhouse: needs a running ClickHouse (set EVALS_CH_HOST); skipped otherwise"]

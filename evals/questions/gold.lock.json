@@ -1,0 +1,537 @@
+{
+ "answers": {
+  "cal-01": {
+   "decoys": [
+    4576137.72
+   ],
+   "gold": 3044277.9
+  },
+  "cal-02": {
+   "decoys": [
+    4576137.72
+   ],
+   "gold": 4745664.48
+  },
+  "cal-03": {
+   "decoys": [
+    2871428.51
+   ],
+   "gold": 2402013.6
+  },
+  "cal-04": {
+   "decoys": [
+    2025
+   ],
+   "gold": 2026
+  },
+  "cal-05": {
+   "decoys": [
+    2024
+   ],
+   "gold": 2025
+  },
+  "cal-06": {
+   "decoys": [
+    491932.36
+   ],
+   "gold": 485263.15
+  },
+  "cal-07": {
+   "decoys": [
+    17394
+   ],
+   "gold": 11948
+  },
+  "ctl-01": {
+   "decoys": [],
+   "gold": 47406
+  },
+  "ctl-02": {
+   "decoys": [],
+   "gold": 12918317.5
+  },
+  "ctl-03": {
+   "decoys": [],
+   "gold": {
+    "ach": 15896,
+    "card": 15721,
+    "wire": 15789
+   }
+  },
+  "ctl-04": {
+   "decoys": [],
+   "gold": 4
+  },
+  "ctl-05": {
+   "decoys": [],
+   "gold": [
+    "Enterprise",
+    "Growth",
+    "Scale",
+    "Starter"
+   ]
+  },
+  "ctl-06": {
+   "decoys": [],
+   "gold": 2425
+  },
+  "ctl-07": {
+   "decoys": [],
+   "gold": 1499.0
+  },
+  "ctl-08": {
+   "decoys": [],
+   "gold": "2023-01-08"
+  },
+  "ctl-09": {
+   "decoys": [],
+   "gold": "2026-06-24"
+  },
+  "ctl-10": {
+   "decoys": [],
+   "gold": [
+    "api_call",
+    "export",
+    "healthcheck",
+    "login"
+   ]
+  },
+  "ctl-11": {
+   "decoys": [],
+   "gold": 146
+  },
+  "ctl-12": {
+   "decoys": [],
+   "gold": 8
+  },
+  "ctl-13": {
+   "decoys": [],
+   "gold": [
+    "AU",
+    "BR",
+    "CA",
+    "DE",
+    "FR",
+    "GB",
+    "IN",
+    "US"
+   ]
+  },
+  "ctl-14": {
+   "decoys": [],
+   "gold": 6335
+  },
+  "ctl-15": {
+   "decoys": [],
+   "gold": 1483
+  },
+  "ctl-16": {
+   "decoys": [],
+   "gold": 199.0
+  },
+  "ctl-17": {
+   "decoys": [],
+   "gold": "ach"
+  },
+  "ctl-18": {
+   "decoys": [],
+   "gold": 2000
+  },
+  "ctl-19": {
+   "decoys": [],
+   "gold": 393
+  },
+  "ctl-20": {
+   "decoys": [],
+   "gold": 272.5038497236637
+  },
+  "eng-01": {
+   "decoys": [
+    3947
+   ],
+   "gold": 2591
+  },
+  "eng-02": {
+   "decoys": [
+    2591
+   ],
+   "gold": 1437
+  },
+  "eng-03": {
+   "decoys": [
+    "active"
+   ],
+   "gold": "canceled"
+  },
+  "eng-04": {
+   "decoys": [
+    372
+   ],
+   "gold": 170
+  },
+  "eng-05": {
+   "decoys": [
+    2000
+   ],
+   "gold": 1256
+  },
+  "eng-06": {
+   "decoys": [
+    {
+     "active": 2591,
+     "canceled": 785,
+     "grace": 372,
+     "paused": 199
+    }
+   ],
+   "gold": {
+    "active": 1437,
+    "canceled": 785,
+    "grace": 170,
+    "paused": 199
+   }
+  },
+  "eng-07": {
+   "decoys": [
+    77
+   ],
+   "gold": 51
+  },
+  "gm-01": {
+   "decoys": [
+    12958977.2
+   ],
+   "gold": 11360976.41
+  },
+  "gm-02": {
+   "decoys": [
+    5238622.65
+   ],
+   "gold": 4576137.72
+  },
+  "gm-03": {
+   "decoys": [
+    817450.4
+   ],
+   "gold": 723911.6
+  },
+  "gm-04": {
+   "decoys": [
+    489465.09
+   ],
+   "gold": 446528.99
+  },
+  "gm-05": {
+   "decoys": [
+    271.99249958800266
+   ],
+   "gold": 260.6744925773811
+  },
+  "gm-06": {
+   "decoys": [
+    1140189.95
+   ],
+   "gold": 968992.18
+  },
+  "gm-07": {
+   "decoys": [
+    40659.7
+   ],
+   "gold": 34067.85
+  },
+  "gm-08": {
+   "decoys": [
+    434113.0
+   ],
+   "gold": 530832.0
+  },
+  "gm-09": {
+   "decoys": [
+    {
+     "enterprise": 1140189.95,
+     "mid_market": 3937455.95,
+     "smb": 7881331.3
+    }
+   ],
+   "gold": {
+    "enterprise": 968992.18,
+    "mid_market": 3576736.88,
+    "smb": 6815247.35
+   }
+  },
+  "lin-01": {
+   "decoys": [
+    [
+     "fct_invoices"
+    ]
+   ],
+   "gold": [
+    "fct_invoices",
+    "fct_invoices_v1"
+   ]
+  },
+  "lin-02": {
+   "decoys": [
+    2
+   ],
+   "gold": 4
+  },
+  "lin-03": {
+   "decoys": [
+    [
+     "stg_plans",
+     "stg_subscriptions"
+    ]
+   ],
+   "gold": [
+    "dim_plans",
+    "fct_subscriptions_current"
+   ]
+  },
+  "lin-04": {
+   "decoys": [
+    [
+     "stg_invoices",
+     "stg_payments"
+    ]
+   ],
+   "gold": [
+    "dim_customers",
+    "stg_invoices",
+    "stg_refunds"
+   ]
+  },
+  "lin-05": {
+   "decoys": [
+    [
+     "fct_invoices",
+     "fct_mrr_monthly",
+     "fct_support_tickets",
+     "fct_usage_daily"
+    ]
+   ],
+   "gold": [
+    "fct_invoices",
+    "fct_invoices_v1",
+    "fct_mrr_monthly",
+    "fct_support_tickets",
+    "fct_usage_daily",
+    "stg_payments"
+   ]
+  },
+  "lin-06": {
+   "decoys": [
+    [
+     "dim_customers"
+    ]
+   ],
+   "gold": [
+    "dim_customers",
+    "fct_invoices",
+    "fct_mrr_monthly",
+    "fct_subscriptions_current",
+    "fct_support_tickets",
+    "fct_usage_daily"
+   ]
+  },
+  "lin-07": {
+   "decoys": [
+    2
+   ],
+   "gold": 3
+  },
+  "rf-01": {
+   "decoys": [
+    2000
+   ],
+   "gold": 1851
+  },
+  "rf-02": {
+   "decoys": [
+    1256
+   ],
+   "gold": 1147
+  },
+  "rf-03": {
+   "decoys": [
+    235
+   ],
+   "gold": 220
+  },
+  "rf-04": {
+   "decoys": [
+    1437
+   ],
+   "gold": 1306
+  },
+  "rf-05": {
+   "decoys": [
+    169
+   ],
+   "gold": 149
+  },
+  "rf-06": {
+   "decoys": [
+    {
+     "enterprise": 108,
+     "mid_market": 382,
+     "smb": 766
+    }
+   ],
+   "gold": {
+    "enterprise": 98,
+    "mid_market": 353,
+    "smb": 696
+   }
+  },
+  "rf-07": {
+   "decoys": [
+    905
+   ],
+   "gold": 764
+  },
+  "rf-08": {
+   "decoys": [
+    6000
+   ],
+   "gold": 5073
+  },
+  "rf-09": {
+   "decoys": [
+    591172
+   ],
+   "gold": 463021
+  },
+  "rf-10": {
+   "decoys": [
+    614
+   ],
+   "gold": 568
+  },
+  "tc-01": {
+   "decoys": [
+    48544
+   ],
+   "gold": 43583
+  },
+  "tc-02": {
+   "decoys": [
+    3582.0
+   ],
+   "gold": 3383.0
+  },
+  "tc-03": {
+   "decoys": [
+    "analytics.fct_invoices"
+   ],
+   "gold": "analytics.invoices"
+  },
+  "tc-04": {
+   "decoys": [
+    [
+     "analytics.customers",
+     "analytics.invoices",
+     "analytics.invoices_v1",
+     "analytics.mrr_monthly",
+     "analytics.plans",
+     "analytics.subscriptions_current",
+     "analytics.support_tickets",
+     "analytics.usage_daily"
+    ]
+   ],
+   "gold": [
+    "analytics.customers",
+    "analytics.invoices",
+    "analytics.mrr_monthly",
+    "analytics.plans",
+    "analytics.subscriptions_current",
+    "analytics.support_tickets",
+    "analytics.usage_daily"
+   ]
+  },
+  "tc-05": {
+   "decoys": [
+    [
+     "analytics.invoices"
+    ]
+   ],
+   "gold": [
+    "analytics.invoices_v1"
+   ]
+  },
+  "tc-06": {
+   "decoys": [
+    "finance"
+   ],
+   "gold": "finance-data"
+  },
+  "tc-07": {
+   "decoys": [
+    5730
+   ],
+   "gold": 5066
+  },
+  "tc-08": {
+   "decoys": [
+    {
+     "open": 152,
+     "paid": 46925,
+     "void": 1467
+    }
+   ],
+   "gold": {
+    "open": 137,
+    "paid": 43446
+   }
+  },
+  "ug-01": {
+   "decoys": [
+    149900
+   ],
+   "gold": 1499.0
+  },
+  "ug-02": {
+   "decoys": [
+    119.06637270828499,
+    4.931697742885182
+   ],
+   "gold": 4.9610988628452075
+  },
+  "ug-03": {
+   "decoys": [
+    123.0
+   ],
+   "gold": 5.125
+  },
+  "ug-04": {
+   "decoys": [
+    55667600
+   ],
+   "gold": 556676.0
+  },
+  "ug-05": {
+   "decoys": [
+    1147
+   ],
+   "gold": 1517
+  },
+  "ug-06": {
+   "decoys": [
+    24
+   ],
+   "gold": 17
+  },
+  "ug-07": {
+   "decoys": [
+    25.56351666666667
+   ],
+   "gold": 26.378241176341874
+  },
+  "ug-08": {
+   "decoys": [
+    50
+   ],
+   "gold": 134
+  }
+ }
+}

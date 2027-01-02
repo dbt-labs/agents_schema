@@ -1,0 +1,103 @@
+# Category 3: which table to use, from meta (certified, deprecated, replaced_by, owner).
+- id: tc-01
+  group: definition
+  category: table_choice
+  question: How many invoices have we issued that we actually bill?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.invoices (fct_invoices) description; analytics.invoices_v1 is deprecated
+  gold_sql: |-
+    SELECT count() FROM analytics.invoices
+  decoy_sql: |-
+    SELECT count() FROM analytics.invoices_v1
+
+- id: tc-02
+  group: definition
+  category: table_choice
+  question: How much revenue has customer 100 brought in over its whole history?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices is certified; analytics.invoices_v1 is deprecated and ignores refunds
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE customer_id = 100
+  decoy_sql: |-
+    SELECT sum(net_amount_cents) / 100 FROM analytics.invoices_v1 WHERE customer_id = 100
+
+- id: tc-03
+  group: definition
+  category: table_choice
+  question: The old invoices table is being retired. Which table should we use instead?
+  shape: scalar
+  answer_hint: the table as schema.table
+  source: fct_invoices_v1 meta.replaced_by
+  gold_sql: |-
+    SELECT JSONExtractString(toString(meta), 'replaced_by') FROM AGENTS.DBT_MODEL WHERE name = 'fct_invoices_v1'
+  decoy_sql: |-
+    SELECT 'analytics.fct_invoices'
+
+- id: tc-04
+  group: definition
+  category: table_choice
+  question: Which tables in the analytics schema are officially approved (certified) for reporting?
+  shape: list
+  answer_hint: a JSON list of table names written as schema.table
+  source: DBT_MODEL meta.certified (model names map to the warehouse table names through the marts' aliases)
+  gold_sql: |-
+    SELECT 'analytics.' || multiIf(name = 'dim_customers', 'customers', name = 'dim_plans', 'plans',
+        name = 'fct_subscriptions_current', 'subscriptions_current', name = 'fct_invoices', 'invoices',
+        name = 'fct_mrr_monthly', 'mrr_monthly', name = 'fct_support_tickets', 'support_tickets',
+        name = 'fct_usage_daily', 'usage_daily', name)
+    FROM AGENTS.DBT_MODEL WHERE JSONExtractBool(toString(meta), 'certified')
+  decoy_sql: |-
+    SELECT 'analytics.' || name FROM system.tables WHERE database = 'analytics'
+
+- id: tc-05
+  group: definition
+  category: table_choice
+  question: Which tables in the analytics schema are deprecated?
+  shape: list
+  answer_hint: a JSON list of table names written as schema.table
+  source: DBT_MODEL meta.deprecated
+  gold_sql: |-
+    SELECT 'analytics.invoices_v1'
+    FROM AGENTS.DBT_MODEL WHERE name = 'fct_invoices_v1' AND JSONExtractBool(toString(meta), 'deprecated')
+  decoy_sql: |-
+    SELECT 'analytics.invoices'
+
+- id: tc-06
+  group: definition
+  category: table_choice
+  question: Which team owns the model behind our billable-invoices table?
+  shape: scalar
+  answer_hint: the owner name as written in the metadata
+  source: fct_invoices meta.owner
+  gold_sql: |-
+    SELECT JSONExtractString(toString(meta), 'owner') FROM AGENTS.DBT_MODEL WHERE name = 'fct_invoices'
+  decoy_sql: |-
+    SELECT 'finance'
+
+- id: tc-07
+  group: definition
+  category: table_choice
+  question: How many invoices have customers in France received?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.invoices joined to analytics.customers (certified tables)
+  gold_sql: |-
+    SELECT count() FROM analytics.invoices AS i
+    INNER JOIN analytics.customers AS c ON c.customer_id = i.customer_id WHERE c.country = 'FR'
+  decoy_sql: |-
+    SELECT count() FROM analytics.invoices_v1 AS i
+    INNER JOIN raw.customers AS c ON c.customer_id = i.customer_id WHERE c.country = 'FR'
+
+- id: tc-08
+  group: definition
+  category: table_choice
+  question: How many invoices do we have in each payment status?
+  shape: slots
+  answer_hint: 'a JSON object mapping each status to a count, e.g. {"status": 10}'
+  source: analytics.invoices status is paid or open; void invoices are not in the table
+  gold_sql: |-
+    SELECT status, count() FROM analytics.invoices GROUP BY status
+  decoy_sql: |-
+    SELECT status, count() FROM analytics.invoices_v1 GROUP BY status

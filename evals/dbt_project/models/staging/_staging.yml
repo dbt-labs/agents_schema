@@ -1,0 +1,91 @@
+version: 2
+
+models:
+  - name: stg_customers
+    description: >
+      Customers as loaded from billing, with no filtering. Includes internal test accounts (`is_test`) and
+      customers soft-deleted in the source system (`is_deleted`). Not for reporting: use `analytics.customers`.
+    config:
+      meta: {layer: staging}
+    columns:
+      - name: customer_id
+        description: Customer key.
+      - name: customer_name
+        description: Customer display name. Test accounts are named "Test Co ...".
+      - name: segment
+        description: One of smb, mid_market, enterprise.
+      - name: country
+        description: Two-letter country code of the billing address.
+      - name: is_test
+        description: 1 for internal test accounts.
+      - name: created_at
+        description: Date the customer signed up.
+      - name: is_deleted
+        description: 1 when the customer was deleted in the source system.
+
+  - name: stg_plans
+    description: Plans as loaded from billing.
+    config:
+      meta: {layer: staging}
+    columns:
+      - name: plan_id
+        description: Plan key.
+      - name: monthly_price_cents
+        description: List price per month, in cents.
+
+  - name: stg_subscriptions
+    description: >
+      Every version of every subscription, as loaded. A subscription has one row per status change, so a plain
+      query returns several rows per subscription until background merges collapse them. Query with `FINAL`,
+      or use `analytics.subscriptions_current`.
+    config:
+      meta:
+        layer: staging
+        engine_note: "ReplacingMergeTree keyed on subscription_id with _version. Use FINAL; versions collapse only after background merges."
+    columns:
+      - name: subscription_id
+        description: Subscription key.
+      - name: status
+        description: Status in this version. One of active, paused, grace, canceled.
+      - name: _version
+        description: Version number; the highest is current.
+      - name: is_deleted
+        description: 1 when the subscription was deleted in the source system.
+
+  - name: stg_invoices
+    description: >
+      Invoices as loaded, with no filtering. Includes void invoices, soft-deleted invoices and invoices of test
+      customers. Not for revenue reporting: use `analytics.invoices`.
+    config:
+      meta: {layer: staging}
+    columns:
+      - name: invoice_id
+        description: Invoice key.
+      - name: amount_gross_cents
+        description: Invoice amount before discount, in cents.
+      - name: discount_cents
+        description: Discount applied, in cents.
+      - name: status
+        description: One of paid, open, void.
+      - name: is_deleted
+        description: 1 when the invoice was deleted in the source system.
+
+  - name: stg_payments
+    description: Payments as loaded. One row per payment against an invoice.
+    config:
+      meta: {layer: staging}
+
+  - name: stg_refunds
+    description: Refunds as loaded. One row per refund against an invoice; an invoice can have at most one.
+    config:
+      meta: {layer: staging}
+
+  - name: stg_usage_events
+    description: Product usage events as loaded, including synthetic `healthcheck` monitoring events.
+    config:
+      meta: {layer: staging}
+
+  - name: stg_support_tickets
+    description: Support tickets as loaded, including internal tickets (`is_internal`).
+    config:
+      meta: {layer: staging}

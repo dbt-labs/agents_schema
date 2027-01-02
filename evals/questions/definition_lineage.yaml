@@ -1,0 +1,100 @@
+# Category 6: lineage, from DBT_DEPENDENCY. The metadata is the only source of these answers.
+- id: lin-01
+  group: definition
+  category: lineage
+  question: Which dbt models are built directly from the stg_invoices model?
+  shape: list
+  answer_hint: a JSON list of dbt model names
+  source: DBT_DEPENDENCY edges whose upstream is stg_invoices
+  gold_sql: |-
+    SELECT m.name FROM AGENTS.DBT_DEPENDENCY AS d
+    INNER JOIN AGENTS.DBT_MODEL AS m ON m.unique_id = d.downstream_id
+    WHERE d.upstream_id = 'model.saas_eval.stg_invoices'
+  decoy_sql: |-
+    SELECT 'fct_invoices'
+
+- id: lin-02
+  group: definition
+  category: lineage
+  question: How many dbt models depend directly on the dim_customers model?
+  shape: scalar
+  answer_hint: a whole number
+  source: DBT_DEPENDENCY edges whose upstream is dim_customers
+  gold_sql: |-
+    SELECT count() FROM AGENTS.DBT_DEPENDENCY WHERE upstream_id = 'model.saas_eval.dim_customers'
+  decoy_sql: |-
+    SELECT 2
+
+- id: lin-03
+  group: definition
+  category: lineage
+  question: Which dbt models does the fct_mrr_monthly model read from directly?
+  shape: list
+  answer_hint: a JSON list of dbt model names
+  source: DBT_DEPENDENCY edges whose downstream is fct_mrr_monthly
+  gold_sql: |-
+    SELECT m.name FROM AGENTS.DBT_DEPENDENCY AS d
+    INNER JOIN AGENTS.DBT_MODEL AS m ON m.unique_id = d.upstream_id
+    WHERE d.downstream_id = 'model.saas_eval.fct_mrr_monthly'
+  decoy_sql: |-
+    SELECT arrayJoin(['stg_subscriptions', 'stg_plans'])
+
+- id: lin-04
+  group: definition
+  category: lineage
+  question: Which dbt models does the fct_invoices model read from directly? Leave out raw source tables.
+  shape: list
+  answer_hint: a JSON list of dbt model names
+  source: DBT_DEPENDENCY edges whose downstream is fct_invoices and whose upstream is a model
+  gold_sql: |-
+    SELECT m.name FROM AGENTS.DBT_DEPENDENCY AS d
+    INNER JOIN AGENTS.DBT_MODEL AS m ON m.unique_id = d.upstream_id
+    WHERE d.downstream_id = 'model.saas_eval.fct_invoices'
+  decoy_sql: |-
+    SELECT arrayJoin(['stg_invoices', 'stg_payments'])
+
+- id: lin-05
+  group: definition
+  category: lineage
+  question: Which dbt models are not used by any other model?
+  shape: list
+  answer_hint: a JSON list of dbt model names
+  source: DBT_MODEL rows that never appear as an upstream in DBT_DEPENDENCY
+  gold_sql: |-
+    SELECT name FROM AGENTS.DBT_MODEL
+    WHERE unique_id NOT IN (SELECT upstream_id FROM AGENTS.DBT_DEPENDENCY)
+  decoy_sql: |-
+    SELECT arrayJoin(['fct_invoices', 'fct_mrr_monthly', 'fct_support_tickets', 'fct_usage_daily'])
+
+- id: lin-06
+  group: definition
+  category: lineage
+  question: If the stg_customers model changes, which dbt models are affected, directly or through other models?
+  shape: list
+  answer_hint: a JSON list of dbt model names
+  source: DBT_DEPENDENCY, followed downstream to the end of the graph
+  gold_sql: |-
+    WITH d AS (SELECT upstream_id AS u, downstream_id AS v FROM AGENTS.DBT_DEPENDENCY)
+    SELECT name FROM AGENTS.DBT_MODEL WHERE unique_id IN (
+        SELECT v FROM d WHERE u = 'model.saas_eval.stg_customers'
+        UNION ALL
+        SELECT d2.v FROM d AS d1 INNER JOIN d AS d2 ON d2.u = d1.v WHERE d1.u = 'model.saas_eval.stg_customers'
+        UNION ALL
+        SELECT d3.v FROM d AS d1 INNER JOIN d AS d2 ON d2.u = d1.v INNER JOIN d AS d3 ON d3.u = d2.v
+        WHERE d1.u = 'model.saas_eval.stg_customers'
+    )
+  decoy_sql: |-
+    SELECT 'dim_customers'
+
+- id: lin-07
+  group: definition
+  category: lineage
+  question: How many dbt models does the fct_invoices model read from directly? Count models only, not raw sources.
+  shape: scalar
+  answer_hint: a whole number
+  source: DBT_DEPENDENCY
+  gold_sql: |-
+    SELECT count() FROM AGENTS.DBT_DEPENDENCY
+    WHERE downstream_id = 'model.saas_eval.fct_invoices' AND upstream_type = 'model'
+  decoy_sql: |-
+    SELECT 2

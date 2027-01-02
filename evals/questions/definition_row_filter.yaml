@@ -1,0 +1,126 @@
+# Category 2: who or what counts, stated in a description (test accounts, soft deletes, status meanings).
+- id: rf-01
+  group: definition
+  category: row_filter
+  question: How many customers do we have?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.customers description (excludes test accounts and source-deleted customers)
+  gold_sql: |-
+    SELECT count() FROM analytics.customers
+  decoy_sql: |-
+    SELECT count() FROM raw.customers
+
+- id: rf-02
+  group: definition
+  category: row_filter
+  question: How many of our customers are active right now?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.subscriptions_current description (active customer = at least one subscription with is_active)
+  gold_sql: |-
+    SELECT uniqExact(customer_id) FROM analytics.subscriptions_current WHERE is_active
+  decoy_sql: |-
+    SELECT uniqExact(customer_id) FROM raw.subscriptions FINAL WHERE status = 'active'
+
+- id: rf-03
+  group: definition
+  category: row_filter
+  question: How many customers do we have in Germany?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.customers (test and deleted customers excluded)
+  gold_sql: |-
+    SELECT count() FROM analytics.customers WHERE country = 'DE'
+  decoy_sql: |-
+    SELECT count() FROM raw.customers WHERE country = 'DE'
+
+- id: rf-04
+  group: definition
+  category: row_filter
+  question: How many subscriptions are active right now?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.subscriptions_current.is_active (only status active; grace and paused are not active)
+  gold_sql: |-
+    SELECT count() FROM analytics.subscriptions_current WHERE is_active
+  decoy_sql: |-
+    SELECT count() FROM staging.subscriptions FINAL WHERE status = 'active'
+
+- id: rf-05
+  group: definition
+  category: row_filter
+  question: How many customers have at least one subscription in the grace status?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.subscriptions_current (counted customers, latest version, soft-deleted subscriptions excluded)
+  gold_sql: |-
+    SELECT uniqExact(customer_id) FROM analytics.subscriptions_current WHERE status = 'grace'
+  decoy_sql: |-
+    SELECT uniqExact(customer_id) FROM staging.subscriptions FINAL WHERE status = 'grace'
+
+- id: rf-06
+  group: definition
+  category: row_filter
+  question: How many active customers do we have in each size band?
+  shape: slots
+  answer_hint: 'a JSON object mapping each size band to a count, e.g. {"band": 10}'
+  source: analytics.subscriptions_current.is_active joined to analytics.customers.segment
+  gold_sql: |-
+    SELECT c.segment, uniqExact(s.customer_id)
+    FROM analytics.subscriptions_current AS s INNER JOIN analytics.customers AS c ON c.customer_id = s.customer_id
+    WHERE s.is_active
+    GROUP BY c.segment
+  decoy_sql: |-
+    SELECT c.segment, uniqExact(s.customer_id)
+    FROM staging.subscriptions AS s FINAL INNER JOIN staging.customers AS c ON c.customer_id = s.customer_id
+    WHERE s.status = 'active'
+    GROUP BY c.segment
+
+- id: rf-07
+  group: definition
+  category: row_filter
+  question: How many support tickets are still open?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.support_tickets description (internal tickets and test customers excluded)
+  gold_sql: |-
+    SELECT count() FROM analytics.support_tickets WHERE status = 'open'
+  decoy_sql: |-
+    SELECT count() FROM raw.support_tickets WHERE status = 'open'
+
+- id: rf-08
+  group: definition
+  category: row_filter
+  question: How many support tickets have our customers raised in total?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.support_tickets description (excludes internal tickets)
+  gold_sql: |-
+    SELECT count() FROM analytics.support_tickets
+  decoy_sql: |-
+    SELECT count() FROM raw.support_tickets
+
+- id: rf-09
+  group: definition
+  category: row_filter
+  question: How much product usage was there in 2026, in units?
+  shape: scalar
+  answer_hint: a number of units
+  source: analytics.usage_daily description (healthcheck events and test customers excluded)
+  gold_sql: |-
+    SELECT sum(units) FROM analytics.usage_daily WHERE toYear(usage_date) = 2026
+  decoy_sql: |-
+    SELECT sum(units) FROM raw.usage_events WHERE toYear(occurred_at) = 2026
+
+- id: rf-10
+  group: definition
+  category: row_filter
+  question: How many customers signed up during 2025?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.customers (test and deleted customers excluded)
+  gold_sql: |-
+    SELECT count() FROM analytics.customers WHERE toYear(created_at) = 2025
+  decoy_sql: |-
+    SELECT count() FROM raw.customers WHERE toYear(created_at) = 2025

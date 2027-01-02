@@ -1,0 +1,19 @@
+name: saas_eval
+version: "1.0.0"
+config-version: 2
+profile: saas_eval
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+
+vars:
+  as_of: "2026-06-30"   # the last day of data; keep in step with agents_schema_evals.generator.AS_OF
+
+models:
+  saas_eval:
+    staging:
+      +schema: staging
+      +materialized: table
+    marts:
+      +schema: analytics
+      +materialized: table
