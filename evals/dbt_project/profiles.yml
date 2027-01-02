@@ -1,0 +1,14 @@
+saas_eval:
+  target: dev
+  outputs:
+    dev:
+      type: clickhouse
+      schema: default
+      host: "{{ env_var('CH_HOST', 'localhost') }}"
+      port: "{{ env_var('CH_HTTP_PORT', '8123') | as_number }}"
+      user: "{{ env_var('CH_USER', 'default') }}"
+      password: "{{ env_var('CH_PASSWORD', '') }}"
+      secure: false
+      custom_settings:
+        join_use_nulls: 1
+        optimize_on_insert: 0   # keep every row version of a replacing table until queried with FINAL

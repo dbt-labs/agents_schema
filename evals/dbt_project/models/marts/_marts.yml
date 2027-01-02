@@ -1,0 +1,150 @@
+version: 2
+
+models:
+  - name: dim_customers
+    description: >
+      The customers we count in business reporting, one row per customer. Excludes internal test accounts and
+      customers soft-deleted in the source system. Use this, not `staging.customers`, for any customer count.
+    config:
+      meta: {certified: true, owner: finance-data, grain: one row per customer}
+    columns:
+      - name: customer_id
+        description: Customer key.
+      - name: customer_name
+        description: Customer display name.
+      - name: segment
+        description: Customer size band. One of smb, mid_market, enterprise.
+      - name: country
+        description: Two-letter country code of the billing address.
+      - name: created_at
+        description: Date the customer signed up.
+
+  - name: dim_plans
+    description: The plans we sell, one row per plan.
+    config:
+      meta: {certified: true, owner: finance-data, grain: one row per plan}
+    columns:
+      - name: plan_id
+        description: Plan key.
+      - name: tier
+        description: One of starter, growth, scale, enterprise.
+      - name: monthly_price_cents
+        description: List price per month, in cents (not dollars).
+
+  - name: fct_subscriptions_current
+    description: >
+      The current state of each subscription, one row per subscription (latest version only), for customers in
+      `analytics.customers`. Soft-deleted subscriptions are excluded. Statuses: `active` (billed and in use);
+      `paused` (paused by the customer, not billed); `grace` (payment overdue, still billed, but not counted as
+      active); `canceled` (`ended_at` is set). A customer is an active customer when they have at least one
+      subscription with `is_active` true.
+    config:
+      meta: {certified: true, owner: finance-data, grain: one row per subscription}
+    columns:
+      - name: subscription_id
+        description: Subscription key.
+      - name: customer_id
+        description: Customer key; joins to `analytics.customers`.
+      - name: plan_id
+        description: Plan key; joins to `analytics.plans`.
+      - name: status
+        description: Current status. One of active, paused, grace, canceled.
+      - name: is_active
+        description: True only when status is `active`. Grace and paused subscriptions are not active.
+      - name: started_at
+        description: Date the subscription started.
+      - name: ended_at
+        description: Date the subscription ended; null unless canceled.
+
+  - name: fct_invoices
+    description: >
+      One row per billable invoice. Excludes void invoices, soft-deleted invoices and invoices of test or
+      deleted customers. All amounts are in cents. `net_revenue_cents` is the revenue measure: gross amount
+      minus discount minus refunds. Revenue is recognised when invoiced (`issued_at`), not when paid, so open
+      invoices count. The fiscal year starts on 1 February and is named for the year in which it ends
+      (FY2025 runs from 2024-02-01 to 2025-01-31).
+    config:
+      meta: {certified: true, owner: finance-data, grain: one row per invoice}
+    columns:
+      - name: invoice_id
+        description: Invoice key.
+      - name: customer_id
+        description: Customer key; joins to `analytics.customers`.
+      - name: subscription_id
+        description: Subscription the invoice bills.
+      - name: issued_at
+        description: Date the invoice was issued. Revenue is dated by this column.
+      - name: fiscal_year
+        description: Fiscal year of `issued_at` (starts 1 February, named for the year it ends).
+      - name: gross_amount_cents
+        description: Amount before discount and refunds, in cents.
+      - name: discount_cents
+        description: Discount applied, in cents.
+      - name: refund_cents
+        description: Total refunded against the invoice, in cents.
+      - name: net_revenue_cents
+        description: Revenue for the invoice in cents - gross minus discount minus refunds. Use this for revenue.
+      - name: status
+        description: paid or open. Void invoices are not in this table.
+
+  - name: fct_invoices_v1
+    description: >
+      Deprecated. Replaced by `analytics.invoices`. The net amount ignores refunds, and the table includes void
+      invoices and invoices of test customers, so its totals do not match reported revenue.
+    config:
+      meta: {deprecated: true, replaced_by: analytics.invoices, owner: finance-data}
+    columns:
+      - name: net_amount_cents
+        description: Gross minus discount, in cents. Ignores refunds.
+
+  - name: fct_mrr_monthly
+    description: >
+      Monthly recurring revenue, one row per month and customer, in cents. For each month end, it sums the list
+      price of the plan for every subscription live on that day (started on or before it and not ended by it).
+      Discounts are not subtracted. Subscription state history is not tracked, so a subscription that is
+      paused or in grace today is counted as live for any month in which its dates say it was live. Customers
+      are limited to `analytics.customers`.
+    config:
+      meta: {certified: true, owner: finance-data, grain: one row per month and customer}
+    columns:
+      - name: month_start
+        description: First day of the month. The measure is taken at the last day of the month.
+      - name: customer_id
+        description: Customer key.
+      - name: mrr_cents
+        description: Monthly recurring revenue at month end, in cents.
+
+  - name: fct_support_tickets
+    description: >
+      Customer support tickets, one row per ticket. Excludes internal tickets (`is_internal`) and tickets of
+      test or deleted customers. `resolution_hours` is elapsed clock hours from opened to closed, and is null
+      while the ticket is open.
+    config:
+      meta: {certified: true, owner: support-ops, grain: one row per ticket}
+    columns:
+      - name: ticket_id
+        description: Ticket key.
+      - name: customer_id
+        description: Customer key; joins to `analytics.customers`.
+      - name: resolution_hours
+        description: Elapsed clock hours between opened and closed; null while open.
+      - name: priority
+        description: One of low, normal, high, urgent.
+      - name: status
+        description: open or closed.
+      - name: channel
+        description: How the ticket arrived. One of email, chat, phone.
+
+  - name: fct_usage_daily
+    description: >
+      Product usage, one row per customer and day, in units. Excludes synthetic `healthcheck` events, which
+      are monitoring traffic and not customer usage, and excludes test and deleted customers.
+    config:
+      meta: {certified: true, owner: product-analytics, grain: one row per customer and day}
+    columns:
+      - name: customer_id
+        description: Customer key.
+      - name: usage_date
+        description: Calendar date of the usage.
+      - name: units
+        description: Units consumed that day, summed over non-healthcheck events.
