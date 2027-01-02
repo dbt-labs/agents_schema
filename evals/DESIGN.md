@@ -1,6 +1,7 @@
 # Evals for the AGENTS schema: design
 
-Status: draft for review. Nothing in this document is built yet.
+Status: approved; scope narrowed to the dbt provider for v1 (see sections 3, 4 and 5). Nothing in
+this document is built yet.
 
 ## 1. The question
 
@@ -8,16 +9,16 @@ Does the `AGENTS` schema, and the analyst skill that reads it, help an agent ans
 questions correctly, and is it worth what it costs in tokens and turns?
 
 We can only answer that by comparing against an agent that has no `AGENTS` schema. This repo's job is
-to write that schema, so the eval has to exercise what this repo writes: the dbt, LookML, Omni, OSI
-and Sigma provider tables, `AGENTS.ROOT`, and the built-in analyst skill.
+to write that schema, so the eval has to exercise what this repo writes: the provider tables (dbt in v1; LookML, Omni, OSI
+and Sigma later), `AGENTS.ROOT`, and the built-in analyst skill.
 
 ## 2. What a useful eval needs
 
 An eval of the `AGENTS` schema has to do four things that a generic text-to-SQL benchmark does not:
 
 1. **Include an arm with no `AGENTS` schema.** Without it, "does `AGENTS` help" cannot be answered.
-2. **Use metadata written by this repo's providers** (dbt, LookML, Omni, OSI, Sigma) and the built-in
-   analyst skill, because that is what this repo ships.
+2. **Use metadata written by this repo's providers and its built-in analyst skill**, because that is
+   what this repo ships. v1 uses the dbt provider only; the others come later.
 3. **Ask questions that depend on a business definition** that lives only in metadata. Questions that
    a raw table listing can answer do not separate the arms.
 4. **Use gold answers that are computed and checked**, not written by a model and trusted. A question
@@ -28,13 +29,18 @@ grading, trace-based cost accounting and a run-to-run noise estimate.
 
 ## 3. Arms
 
-Three arms on the same data, the same model and the same tool. Only the metadata differs.
+Four arms on the same data, the same model and the same tool. Only the metadata differs.
 
 | Arm | Name | What the agent has |
 |---|---|---|
 | A | `information_schema` | One read-only SQL tool. The warehouse's built-in metadata (`system.tables`, `system.columns`). The `AGENTS` database does not exist for this user. |
-| B | `agents_schema` | The same tool, plus the `AGENTS` database, populated by the real writers. The prompt says a metadata database `AGENTS` exists and to start at `AGENTS.ROOT`. No analyst skill. |
+| B | `agents_schema` | The same tool, plus the `AGENTS` database with the dbt tables (`DBT_MODEL`, `DBT_COLUMN`, `DBT_DEPENDENCY`) and `AGENTS.ROOT`, **with the skill rows removed**. The prompt says a metadata database `AGENTS` exists and to start at `AGENTS.ROOT`. |
 | C | `agents_schema_skill` | Arm B, plus the shipped analyst skill (`agents-schema-analyst-clickhouse.md`) as extra system context. |
+| S | `agents_schema_shipped` | `AGENTS` exactly as the CLI writes it. Running the dbt provider also publishes the analyst skill into `AGENTS.ROOT` (key `skill/agents-schema-analyst`, plus a `SKILL_USE` table), so the skill is there to find but is not in the prompt. |
+
+Why both B and S: the real CLI always leaves the skill in `ROOT`, so S is what a user actually gets.
+Removing those rows for B is what lets us separate "the tables help" from "the skill helps". The
+loader builds B by deleting the `skill/` rows and `SKILL_USE` after the real CLI run.
 
 Isolation: arms A and B use the same ClickHouse server and the same business data. They differ only
 in the ClickHouse user: arm A's user has no grant on `AGENTS`, so `SHOW DATABASES` and
@@ -44,25 +50,35 @@ on the business database, `SHOW DATABASES`, `system.databases` and `system.table
 database, and `CREATE TABLE` is refused. One leak remains: a query that names `AGENTS.ROOT`
 directly returns a "not enough privileges" error, which reveals that the database exists. An agent
 would have to guess the name, so this is accepted, and every arm-A query that mentions `AGENTS` is
-counted and reported.)
+counted and reported.) Arms B, C and S use separate `AGENTS` databases, rebuilt from the same
+manifest, so they cannot affect each other.
 
 What each comparison answers:
 
-- B against A: do the provider tables and `ROOT` help, with no skill?
-- C against B: does the analyst skill add anything on top of the schema?
-- C against A: the whole feature against nothing.
+- B against A: do the dbt tables and `ROOT` help, with no skill?
+- C against B: does the analyst skill add anything when it is put in front of the agent?
+- S against B: does the agent find and use the skill on its own, from `ROOT`?
+- S against A: the feature as deployed against nothing.
+
+**A risk to name now.** The shipped skill is built around metric definitions in OSI, LookML, Omni
+or Sigma tables. Its step 2 says to stop and tell the user if no metric row matches. With dbt
+metadata only, none will, so arm C may answer "undefined" for questions that B can answer from
+model and column descriptions. If so, that is a result about the skill, not a bug in the eval. A
+dbt-aware skill variant (C') is a candidate follow-up once we see the pilot; it is not built in v1.
 
 Not in v1, but the design leaves room: an arm with dedicated catalog tools (search, table detail)
-instead of SQL over a metadata schema; skill variants; skills delivered through `AGENTS.ROOT`
-rows instead of the prompt; other warehouses.
+instead of SQL over a metadata schema; skill variants such as C'; the other providers; other
+warehouses.
 
 ## 4. Data
 
 A synthetic SaaS company, generated from a seed by a checked-in script (the data is not committed).
 About 10^4 to 10^5 rows per fact table, so a full arm runs in minutes on a laptop.
 
-Tables (names are illustrative): `customers`, `subscriptions`, `plans`, `invoices`, `payments`,
-`refunds`, `usage_events`, `support_tickets`, `accounts_legacy`.
+Raw tables (names are illustrative): `customers`, `subscriptions`, `plans`, `invoices`, `payments`,
+`refunds`, `usage_events`, `support_tickets`. A real dbt project on top builds staging models and
+marts (`stg_*`, `dim_*`, `fct_*`), and `dbt run` materializes them in ClickHouse, so the physical
+tables match the metadata exactly.
 
 The data is built so that definitions matter:
 
@@ -73,21 +89,27 @@ The data is built so that definitions matter:
 - Some `ReplacingMergeTree` tables, so that `FINAL` matters on ClickHouse.
 - Enough history that "current", "year to date" and "last quarter" have a single answer.
 
-### Metadata
+### Metadata (dbt only in v1)
 
-The metadata is written through the real CLI, not inserted by hand, so the eval also tests the
-writers:
+The dbt project is real, and the metadata is written through the real CLI: `dbt parse` produces
+`manifest.json`, and `agents-schema dbt` loads it. So the eval also tests the dbt writer.
 
-| Provider | Input | What it defines |
-|---|---|---|
-| OSI | `*.osi.yaml` | Revenue metrics, dataset sources, `ai_context` caveats |
-| LookML | `*.lkml` | Customer and usage measures, explores |
-| Omni | YAML views and topics | Support metrics |
-| Sigma | Data model YAML | Order-style metrics with element filters |
-| dbt | `manifest.json` | Model and column descriptions, schema names |
+What the dbt provider gives the agent, and what it does not:
 
-Rule for v1: each definition lives in exactly one provider, and providers never conflict. The skill
-has no precedence rule between providers (a known gap), so conflicts are a separate, later category.
+| In `AGENTS` | Not in `AGENTS` |
+|---|---|
+| `DBT_MODEL`: name, schema, materialization, description, tags, `meta` | The model's SQL |
+| `DBT_COLUMN`: name, type, description, `meta` (only columns documented in the YAML) | Sources, tests, metrics, semantic models, exposures |
+| `DBT_DEPENDENCY`: direct model-to-model edges | Anything in OSI, LookML, Omni or Sigma |
+
+So every definition the eval relies on has to be expressed the way a dbt team would write it:
+model and column descriptions, `meta` keys (for example `deprecated`, `certified`, `grain`,
+`owner`), tags, and the dependency graph. There are no metric formulas to read; a metric is a
+documented column in a mart, and its description says how it is computed and what it excludes.
+
+Other providers (OSI, LookML, Omni, Sigma) are deferred. When they are added, each definition lives
+in exactly one provider and providers never conflict, because the skill has no precedence rule
+between providers (a known gap); conflicts become a separate category.
 
 The metadata is the answer key's source of truth. It must be correct, unambiguous and reviewed
 before questions are written from it.
@@ -97,14 +119,18 @@ before questions are written from it.
 About 80 questions, in two groups.
 
 **Definition-dependent (about 50).** The right answer needs something written in the metadata, and
-a naive query gives a different number. Categories, about 8 to 10 each:
+a naive query gives a different number. Categories, about 7 each:
 
-1. Governed metric (for example net revenue is gross minus discounts minus refunds).
-2. Row filter (for example "active customer" excludes paused, test and soft-deleted).
-3. Table choice (use `invoices`, not `invoices_v1`; the metadata says why).
-4. Time grain and calendar (fiscal year, "current" means latest closed period).
-5. Engine semantics (`FINAL` or `argMax` for replacing tables).
-6. Provider-specific (a Sigma element filter, an OSI dialect choice, a LookML `sql` substitution).
+1. Governed metric column (a mart column whose description says how it is computed, for example net
+   revenue is gross minus discounts minus refunds).
+2. Row filter stated in a description (for example "active customer" excludes paused, test and
+   soft-deleted rows).
+3. Table choice from `meta` and tags (use the certified mart, not the deprecated one or the staging
+   model; the same table name can exist in two schemas).
+4. Units and grain (amounts in cents, one row per subscription per month, which key joins).
+5. Time grain and calendar (fiscal year, "current" means the latest closed period).
+6. Lineage from `DBT_DEPENDENCY` (which marts are downstream of a given model).
+7. Engine semantics written in `meta` (for example `FINAL` or `argMax` for a replacing table).
 
 **Controls (about 20).** Answerable from the tables alone. They show whether the `AGENTS` schema
 makes an easy question worse (extra turns, wrong detours, a soft-delete filter the gold does not
@@ -218,9 +244,9 @@ evals/
   DESIGN.md
   pyproject.toml
   generator/          # seeded data generator
-  metadata/           # the OSI, LookML, Omni, Sigma and dbt inputs
+  dbt_project/        # the dbt project: sources, models, descriptions, meta
   questions/          # questions.yaml: question, shape, gold SQL, decoy SQL, category, provider
-  harness/            # loader (runs the real CLI), agent loop, arms, recorder
+  harness/            # loader (dbt run, dbt parse, real CLI), arm builder, agent loop, recorder
   grading/            # comparison rules and the build checks
   reports/            # tables and plots from run outputs
   tests/              # generator, grader, build checks; no Docker, no API key
@@ -228,8 +254,9 @@ evals/
 
 - Unit tests (no Docker, no network): the grader's comparison rules, the generator's determinism,
   the decoy-differs check, the question-file schema.
-- Integration test (Docker ClickHouse, no API key): load the metadata through the real CLI, then run
-  every gold and decoy query and check the stored answers.
+- Integration test (Docker ClickHouse, no API key): build the dbt project, load the metadata through
+  the real CLI, check that the four arm databases differ only as designed, then run every gold and
+  decoy query and check the stored answers.
 - The model runs need an Anthropic API key and are manual. They are never part of CI.
 
 ## 12. Milestones
@@ -237,12 +264,12 @@ evals/
 | Step | What | Done when |
 |---|---|---|
 | M0 | This design reviewed | You approve or change it |
-| M1 | Generator, metadata inputs, loader | The CLI loads all providers into local ClickHouse; `AGENTS.ROOT` lists them |
+| M1 | Generator, dbt project, loader, arm builder | `dbt run` builds the marts; the CLI loads `DBT_*` into `AGENTS`; arms A, B, C and S can each be built and checked |
 | M2 | Grader and 15 questions | Build checks pass: gold verified, decoys differ |
-| M3 | Agent harness and arms A, B, C; pilot on 15 questions, 3 runs | End to end on one model; we have measured cost and time per question |
+| M3 | Agent harness and arms A, B, C, S; pilot on 15 questions, 3 runs | End to end on one model; we have measured cost and time per question |
 | M4 | Full bank (about 80 questions) | Second-person review done |
 | M5 | Full run, both models, 3 runs | Report with intervals, per-category table and a reading from section 9 |
-| M6 | Extensions as needed | Catalog-tools arm, skill variants, conflicts between providers, other warehouses |
+| M6 | Extensions as needed | Other providers (OSI, LookML, Omni, Sigma), dbt-aware skill C', catalog-tools arm, conflicts between providers, other warehouses |
 
 The pilot at M3 gives the first real cost and time numbers. Cost is not estimated here because there
 is no measurement yet of tokens per question for this setup.
@@ -256,3 +283,8 @@ is no measurement yet of tokens per question for this setup.
 4. **Reviewer.** Someone other than the author has to review each question's definition, gold and
    decoy (section 6).
 5. **Question count.** 80 is a compromise between review effort and power.
+6. **dbt tooling.** The eval package needs `dbt-core` and the ClickHouse adapter (`dbt-clickhouse`) to
+   build the marts and produce the manifest. They are dependencies of `evals/` only, not of the
+   published package.
+7. **A dbt-aware skill (C').** Whether to write one after the pilot, if the shipped skill turns out
+   to refuse dbt-only questions.
