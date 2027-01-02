@@ -205,3 +205,60 @@ class SdkWireTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClaudeCodeAgentTests(unittest.TestCase):
+    """The Claude Code agent against a stub `claude` executable (no login, no quota used)."""
+
+    def stub(self, events, code=0):
+        import os
+        import stat
+        import sys
+        import tempfile
+
+        path = os.path.join(tempfile.mkdtemp(), "claude")
+        with open(path, "w") as fh:
+            fh.write(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\nfor e in {events!r}:\n    print(json.dumps(e))\nsys.exit({code})\n")
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        return path
+
+    def run_stub(self, events, **kw):
+        from agents_schema_evals.agents import ClaudeCodeAgent
+
+        agent = ClaudeCodeAgent("claude-sonnet-5-6", claude_bin=self.stub(events, **kw))
+        return agent.run(QUESTION, ARMS["B"], SqlTool(FakeClient(result(["n"], [(1,)]))), {})
+
+    def test_command_holds_the_arm_fixed_and_uses_the_login_not_an_api_key(self):
+        from agents_schema_evals.agents import ClaudeCodeAgent
+
+        cmd = ClaudeCodeAgent("claude-sonnet-5-6", effort="high").command(ARMS["C"], "mcp.json")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "claude-sonnet-5-6")
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
+        self.assertEqual(cmd[cmd.index("--system-prompt") + 1], system_prompt(ARMS["C"]))
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")          # no built-in tools
+        self.assertIn("--strict-mcp-config", cmd)
+        self.assertEqual(cmd[cmd.index("--allowedTools") + 1], "mcp__evalsql__execute_sql")
+        self.assertNotIn("--bare", cmd)                              # --bare would skip the login
+
+    def test_parses_the_result_event(self):
+        events = [
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "thinking out loud"}]}},
+            {"type": "result", "subtype": "success", "is_error": False, "num_turns": 3,
+             "result": '{"status": "answered", "answer": 4, "sql": "SELECT 4"}',
+             "usage": {"input_tokens": 10, "output_tokens": 50, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 5}},
+        ]
+        traj = self.run_stub(events)
+        self.assertEqual((traj.final.status, traj.final.answer, traj.turns), ("answered", 4, 3))
+        self.assertEqual((traj.usage.output_tokens, traj.usage.cache_read_tokens), (50, 1000))
+
+    def test_a_login_problem_is_fatal_and_other_errors_are_recorded(self):
+        from agents_schema_evals.agents import FatalAgentError
+
+        with self.assertRaises(FatalAgentError):
+            self.run_stub([{"type": "result", "is_error": True, "result": "Invalid API key · Please run /login"}])
+        traj = self.run_stub([{"type": "result", "is_error": True, "result": "overloaded"}])
+        self.assertIn("overloaded", traj.error)
+        self.assertFalse(traj.final.ok)
+
+    def test_no_result_event_is_an_error(self):
+        self.assertIn("no result event", self.run_stub([], code=1).error)

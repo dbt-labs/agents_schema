@@ -10,6 +10,7 @@ dependencies = [
     "dbt-clickhouse>=1.8",
     "pyyaml>=6.0",
     "anthropic>=0.60",
+    "mcp>=1.0,<2",
 ]
 
 [dependency-groups]

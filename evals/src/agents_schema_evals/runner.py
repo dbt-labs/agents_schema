@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .agents import Agent, ClaudeAgent, FatalAgentError, ScriptedAgent, Trajectory
+from .agents import Agent, ClaudeAgent, ClaudeCodeAgent, FatalAgentError, ScriptedAgent, Trajectory
 from .arms import ARMS, EVAL_PASSWORD
 from .clickhouse import Connection
 from .grading import grade_answer, rows_to_value
@@ -30,11 +30,15 @@ def make_agent(spec: str, effort: str) -> Agent:
     kind, _, rest = spec.partition(":")
     if kind == "scripted":
         return ScriptedAgent(rest)
+    if kind == "claude-code":
+        if not rest:
+            raise SystemExit("--agent claude-code:<model id>, for example claude-code:claude-sonnet-5-6")
+        return ClaudeCodeAgent(rest, effort=effort)
     if kind == "claude":
         if not rest:
             raise SystemExit("--agent claude:<model id>, for example claude:claude-sonnet-5-6")
         return ClaudeAgent(rest, effort=effort)
-    raise SystemExit(f"unknown agent {spec!r}; use scripted:oracle|decoy|abstain or claude:<model>")
+    raise SystemExit(f"unknown agent {spec!r}; use scripted:oracle|decoy|abstain claude:<model> or claude-code:<model>")
 
 
 def run_one(agent: Agent, question: Question, arm_key: str, run: int, conn: Connection, answers: dict[str, Any]) -> dict[str, Any]:
@@ -92,9 +96,11 @@ def main(argv: list[str] | None = None) -> int:
     for a in arms:
         if a not in ARMS:
             raise SystemExit(f"unknown arm {a!r}; arms are {', '.join(ARMS)}")
-    is_model = args.agent.startswith("claude:")
+    is_model = args.agent.startswith("claude:")  # billed per token, so it has a budget
     if is_model and (args.budget_usd is None or not args.confirm_spend):
         raise SystemExit("A model run spends real money: pass --budget-usd N and --confirm-spend.")
+    if args.agent.startswith("claude-code:") and not args.confirm_spend:
+        raise SystemExit("A Claude Code run uses your Claude Code plan's quota: pass --confirm-spend. Keep it small with --limit.")
 
     bank = select(load_bank(), args.questions)
     if args.limit:

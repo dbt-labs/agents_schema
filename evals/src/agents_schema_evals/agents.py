@@ -6,6 +6,10 @@ An agent gets a question, the arm's prompt and a `SqlTool`, and returns a `Traje
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from importlib import resources
@@ -201,6 +205,106 @@ def _block_summary(block: Any) -> dict[str, Any]:
     if kind == "tool_use":
         return {"type": "tool_use", "input": getattr(block, "input", None)}
     return {"type": kind}
+
+
+# ---- the model agent, run inside Claude Code ------------------------------------------------------------------------
+
+
+class ClaudeCodeAgent:
+    """The same model and prompt, driven by Claude Code (`claude -p`) instead of the API loop.
+
+    Use it when the only credential is a Claude Code login (for example an enterprise seat) and not an API key. The
+    API key variables are removed from the child's environment so the login is used. What is held the same as the API
+    agent: the model, the arm's system prompt (it replaces Claude Code's own), the single `execute_sql` tool (an MCP
+    server running the same `SqlTool` as the arm's user), no built-in tools, no user settings, memory, hooks or skills.
+    What differs: Claude Code runs the loop, and sets thinking and sampling itself, so results from this agent are
+    reported under their own name and are not pooled with the API agent's. It has no turn limit flag, so the tool server
+    stops answering after MAX_TURNS calls and the process has a wall-clock timeout.
+    """
+
+    TOOL = "mcp__evalsql__execute_sql"
+
+    def __init__(self, model: str, effort: str = "medium", timeout: int = 900, claude_bin: str = "claude"):
+        self.model, self.effort, self.timeout, self.claude_bin = model, effort, timeout, claude_bin
+        self.name = f"claude-code:{model}"
+
+    def command(self, arm: Arm, mcp_config: str) -> list[str]:
+        return [
+            self.claude_bin, "-p", "--model", self.model, "--effort", self.effort,
+            "--system-prompt", system_prompt(arm),
+            "--tools", "",
+            "--mcp-config", mcp_config, "--strict-mcp-config",
+            "--allowedTools", self.TOOL, "--permission-mode", "dontAsk",
+            "--setting-sources", "project", "--disable-slash-commands", "--no-session-persistence",
+            "--output-format", "stream-json", "--verbose",
+        ]
+
+    def run(self, question: Question, arm: Arm, tool: SqlTool, context: dict[str, Any]) -> Trajectory:
+        started = time.monotonic()
+        traj = Trajectory(final=Final(None, error="no final answer"))
+        with tempfile.TemporaryDirectory(prefix="evals-cc-") as work:
+            log = os.path.join(work, "calls.jsonl")
+            config = os.path.join(work, "mcp.json")
+            with open(config, "w") as fh:
+                json.dump({"mcpServers": {"evalsql": {
+                    "command": sys.executable, "args": ["-m", "agents_schema_evals.sql_mcp"],
+                    "env": {**{k: v for k, v in os.environ.items() if k.startswith("EVALS_CH_")},
+                            "EVALS_ARM_USER": arm.user, "EVALS_CALL_LOG": log},
+                }}}, fh)
+            env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+            try:
+                proc = subprocess.run(
+                    self.command(arm, config), input=question.prompt(), capture_output=True, text=True,
+                    timeout=self.timeout, cwd=work, env=env,
+                )
+            except subprocess.TimeoutExpired:
+                traj.error = f"timeout after {self.timeout}s"
+                traj.seconds = time.monotonic() - started
+                traj.tool_calls = _read_log(log)
+                return traj
+            traj.tool_calls = _read_log(log)
+        events = []
+        for line in proc.stdout.splitlines():
+            try:
+                events.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        result = next((e for e in reversed(events) if e.get("type") == "result"), None)
+        for e in events:
+            if e.get("type") == "assistant":
+                blocks = (e.get("message") or {}).get("content") or []
+                traj.transcript.append({"turn": len(traj.transcript) + 1, "blocks": [
+                    {"type": b.get("type"), **({"text": b.get("text")} if b.get("type") == "text" else {}),
+                     **({"input": b.get("input")} if b.get("type") == "tool_use" else {})} for b in blocks]})
+        if result is None:
+            traj.error = f"no result event (exit {proc.returncode}): {(proc.stderr or proc.stdout)[-300:]}"
+        else:
+            u = result.get("usage") or {}
+            traj.usage.input_tokens = u.get("input_tokens", 0) or 0
+            traj.usage.output_tokens = u.get("output_tokens", 0) or 0
+            traj.usage.cache_read_tokens = u.get("cache_read_input_tokens", 0) or 0
+            traj.usage.cache_write_tokens = u.get("cache_creation_input_tokens", 0) or 0
+            traj.turns = int(result.get("num_turns") or len(traj.transcript))
+            traj.stop_reason = str(result.get("subtype", ""))
+            text = result.get("result") or ""
+            if result.get("is_error"):
+                lowered = str(text).lower()
+                if any(w in lowered for w in ("invalid api key", "authentication", "not logged in", "/login", "unauthorized")):
+                    raise FatalAgentError(f"Claude Code login problem: {str(text)[:300]}")
+                traj.error = f"claude code error: {str(text)[:300]}"
+            else:
+                traj.final_text = str(text)
+                traj.final = parse_final(traj.final_text)
+        traj.turn_limit_hit = len(traj.tool_calls) >= MAX_TURNS
+        traj.seconds = time.monotonic() - started
+        return traj
+
+
+def _read_log(path: str) -> list[dict[str, Any]]:
+    if not os.path.exists(path):
+        return []
+    with open(path) as fh:
+        return [json.loads(line) for line in fh if line.strip()]
 
 
 # ---- scripted agents (test the harness without a model) ------------------------------------------------------------

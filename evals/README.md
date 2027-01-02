@@ -75,6 +75,19 @@ uv run python -m agents_schema_evals.runner --agent claude:claude-sonnet-5-6 --a
     --questions definition --limit 15 --runs 1 --budget-usd 5 --confirm-spend --out runs/pilot
 ```
 
+No API key? If `claude` is logged in (for example an enterprise seat), run the same model through Claude Code instead.
+The runner removes the API key variables from the child process so the login is used, replaces Claude Code's system prompt
+with the arm's, turns off its built-in tools, user settings, memory, hooks and skills, and gives it the same `execute_sql`
+tool through a small MCP server (`sql_mcp.py`). It uses your plan's quota, not per-token billing, so there is no budget flag:
+
+```bash
+uv run python -m agents_schema_evals.runner --agent claude-code:claude-sonnet-5-6 --arms A,B,C,S \
+    --questions gm-01,rf-02,lin-01 --confirm-spend --out runs/pilot-cc
+```
+
+Claude Code runs the loop and picks thinking and sampling itself, so these results carry their own agent name
+(`claude-code:<model>`) and are not comparable with `claude:<model>` runs.
+
 `--questions` takes `all`, a group (`definition`, `control`, `unanswerable`), a category, or a comma list of ids. Output is
 one JSON line per (arm, question, run) in `results.jsonl`, including every tool call, token counts and the final message;
 rerunning the same command resumes where it stopped.
