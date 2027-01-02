@@ -7,6 +7,7 @@ Requires a running ClickHouse whose admin user can create databases and users.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import subprocess
@@ -24,13 +25,19 @@ def _venv_bin(name: str) -> str:
     return str(Path(sys.executable).parent / name)
 
 
+def _as_utc(row: tuple) -> tuple:
+    """Generated timestamps are naive and mean UTC. Without this the client would read them in the machine's local
+    timezone, and the stored data (and every answer near midnight) would depend on where the build ran."""
+    return tuple(v.replace(tzinfo=dt.timezone.utc) if isinstance(v, dt.datetime) and v.tzinfo is None else v for v in row)
+
+
 def load_raw(admin, seed: int, customers: int) -> dict[str, int]:
     admin.command("DROP DATABASE IF EXISTS raw")
     admin.command("CREATE DATABASE raw")
     counts = {}
     for table in generate(seed, customers).values():
         admin.command(table.create_sql("raw"))
-        admin.insert(f"raw.{table.name}", table.rows, column_names=table.column_names, settings={"optimize_on_insert": 0})
+        admin.insert(f"raw.{table.name}", [_as_utc(r) for r in table.rows], column_names=table.column_names, settings={"optimize_on_insert": 0})
         counts[table.name] = len(table.rows)
     admin.command("SYSTEM STOP MERGES raw.subscriptions")
     return counts

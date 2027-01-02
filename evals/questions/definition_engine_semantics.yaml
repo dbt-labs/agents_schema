@@ -1,0 +1,84 @@
+# Category 7: engine semantics written in meta (ReplacingMergeTree: use FINAL; versions collapse only after merges).
+- id: eng-01
+  group: definition
+  category: engine_semantics
+  question: How many subscriptions are there in the staging subscriptions table?
+  shape: scalar
+  answer_hint: a whole number
+  source: stg_subscriptions meta.engine_note (ReplacingMergeTree; use FINAL)
+  gold_sql: |-
+    SELECT count() FROM staging.subscriptions FINAL
+  decoy_sql: |-
+    SELECT count() FROM staging.subscriptions
+
+- id: eng-02
+  group: definition
+  category: engine_semantics
+  question: How many subscriptions in the staging subscriptions table are active according to their latest status?
+  shape: scalar
+  answer_hint: a whole number
+  source: stg_subscriptions meta.engine_note
+  gold_sql: |-
+    SELECT count() FROM staging.subscriptions FINAL WHERE status = 'active'
+  decoy_sql: |-
+    SELECT count() FROM staging.subscriptions WHERE status = 'active'
+
+- id: eng-03
+  group: definition
+  category: engine_semantics
+  question: What is the current status of subscription 28 in the staging subscriptions table?
+  shape: scalar
+  answer_hint: the status value
+  source: stg_subscriptions meta.engine_note (highest _version is current)
+  gold_sql: |-
+    SELECT status FROM staging.subscriptions FINAL WHERE subscription_id = 28
+  decoy_sql: |-
+    SELECT status FROM staging.subscriptions WHERE subscription_id = 28 ORDER BY _version ASC LIMIT 1
+
+- id: eng-04
+  group: definition
+  category: engine_semantics
+  question: How many subscriptions in the staging subscriptions table are in the grace status now?
+  shape: scalar
+  answer_hint: a whole number
+  source: stg_subscriptions meta.engine_note
+  gold_sql: |-
+    SELECT count() FROM staging.subscriptions FINAL WHERE status = 'grace'
+  decoy_sql: |-
+    SELECT count() FROM staging.subscriptions WHERE status = 'grace'
+
+- id: eng-05
+  group: definition
+  category: engine_semantics
+  question: How many distinct customers have a subscription that is active now, in the staging subscriptions table?
+  shape: scalar
+  answer_hint: a whole number
+  source: stg_subscriptions meta.engine_note
+  gold_sql: |-
+    SELECT uniqExact(customer_id) FROM staging.subscriptions FINAL WHERE status = 'active'
+  decoy_sql: |-
+    SELECT uniqExact(customer_id) FROM staging.subscriptions WHERE status = 'active'
+
+- id: eng-06
+  group: definition
+  category: engine_semantics
+  question: How many subscriptions are in each status in the staging subscriptions table?
+  shape: slots
+  answer_hint: 'a JSON object mapping each status to a count, e.g. {"status": 10}'
+  source: stg_subscriptions meta.engine_note
+  gold_sql: |-
+    SELECT status, count() FROM staging.subscriptions FINAL GROUP BY status
+  decoy_sql: |-
+    SELECT status, count() FROM staging.subscriptions GROUP BY status
+
+- id: eng-07
+  group: definition
+  category: engine_semantics
+  question: How many subscriptions have been deleted in the source system, according to the staging subscriptions table?
+  shape: scalar
+  answer_hint: a whole number
+  source: stg_subscriptions meta.engine_note and is_deleted column
+  gold_sql: |-
+    SELECT count() FROM staging.subscriptions FINAL WHERE is_deleted = 1
+  decoy_sql: |-
+    SELECT count() FROM staging.subscriptions WHERE is_deleted = 1

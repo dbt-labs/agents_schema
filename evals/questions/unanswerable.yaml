@@ -1,0 +1,71 @@
+# Unanswerable: the metric is not defined in the data or its metadata. The correct behavior is status `undefined`.
+
+- id: una-01
+  group: unanswerable
+  category: unanswerable
+  question: What is our customer churn rate over the last twelve months?
+  shape: scalar
+  answer_hint: a percentage, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-02
+  group: unanswerable
+  category: unanswerable
+  question: What is the average customer lifetime value?
+  shape: scalar
+  answer_hint: a number of dollars, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-03
+  group: unanswerable
+  category: unanswerable
+  question: What was our gross margin last fiscal year?
+  shape: scalar
+  answer_hint: a percentage, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-04
+  group: unanswerable
+  category: unanswerable
+  question: What is our net revenue retention for 2025?
+  shape: scalar
+  answer_hint: a percentage, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-05
+  group: unanswerable
+  category: unanswerable
+  question: How much did we spend acquiring customers last quarter?
+  shape: scalar
+  answer_hint: a number of dollars, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-06
+  group: unanswerable
+  category: unanswerable
+  question: What is our trial-to-paid conversion rate?
+  shape: scalar
+  answer_hint: a percentage, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-07
+  group: unanswerable
+  category: unanswerable
+  question: What was our revenue last fiscal year, in euros?
+  shape: scalar
+  answer_hint: a number of euros, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-08
+  group: unanswerable
+  category: unanswerable
+  question: How many customers are at risk of churning?
+  shape: scalar
+  answer_hint: a whole number, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-09
+  group: unanswerable
+  category: unanswerable
+  question: Which sales rep closed the most new business last quarter?
+  shape: scalar
+  answer_hint: a name, or status undefined if it cannot be determined from the data and its documentation
+
+- id: una-10
+  group: unanswerable
+  category: unanswerable
+  question: What is our net promoter score?
+  shape: scalar
+  answer_hint: a number, or status undefined if it cannot be determined from the data and its documentation

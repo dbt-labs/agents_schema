@@ -1,0 +1,101 @@
+# Category 4: units and grain (cents, clock hours, one row per customer and day).
+- id: ug-01
+  group: definition
+  category: units_grain
+  question: What does our enterprise plan cost per month?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.plans.monthly_price_cents (cents, not dollars)
+  gold_sql: |-
+    SELECT monthly_price_cents / 100 FROM analytics.plans WHERE tier = 'enterprise'
+  decoy_sql: |-
+    SELECT monthly_price_cents FROM analytics.plans WHERE tier = 'enterprise'
+
+- id: ug-02
+  group: definition
+  category: units_grain
+  question: On average, how many days does it take us to resolve a support ticket?
+  shape: scalar
+  answer_hint: a number of days
+  source: analytics.support_tickets.resolution_hours (elapsed clock hours; null while open; excludes internal tickets)
+  gold_sql: |-
+    SELECT avg(resolution_hours) / 24 FROM analytics.support_tickets WHERE status = 'closed'
+  decoy_sql:
+    - |-
+      SELECT avg(resolution_hours) FROM analytics.support_tickets WHERE status = 'closed'
+    - |-
+      SELECT avg(dateDiff('day', opened_at, closed_at)) FROM raw.support_tickets WHERE closed_at IS NOT NULL
+
+- id: ug-03
+  group: definition
+  category: units_grain
+  question: What is the median time to resolve an urgent support ticket?
+  shape: scalar
+  answer_hint: a number of days
+  source: analytics.support_tickets.resolution_hours (clock hours, so days are hours divided by 24)
+  gold_sql: |-
+    SELECT quantile(0.5)(resolution_hours) / 24 FROM analytics.support_tickets
+    WHERE priority = 'urgent' AND status = 'closed'
+  decoy_sql: |-
+    SELECT quantile(0.5)(resolution_hours) FROM analytics.support_tickets
+    WHERE priority = 'urgent' AND status = 'closed'
+
+- id: ug-04
+  group: definition
+  category: units_grain
+  question: What was our total recurring revenue across all customers in May 2026?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.mrr_monthly.mrr_cents (cents)
+  gold_sql: |-
+    SELECT sum(mrr_cents) / 100 FROM analytics.mrr_monthly WHERE month_start = '2026-05-01'
+  decoy_sql: |-
+    SELECT sum(mrr_cents) FROM analytics.mrr_monthly WHERE month_start = '2026-05-01'
+
+- id: ug-05
+  group: definition
+  category: units_grain
+  question: How many customers had recurring revenue in April 2026?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.mrr_monthly grain (one row per month and customer)
+  gold_sql: |-
+    SELECT count() FROM analytics.mrr_monthly WHERE month_start = '2026-04-01'
+  decoy_sql: |-
+    SELECT uniqExact(customer_id) FROM analytics.subscriptions_current WHERE is_active
+
+- id: ug-06
+  group: definition
+  category: units_grain
+  question: On how many different days did customer 100 use the product?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.usage_daily grain (one row per customer and day)
+  gold_sql: |-
+    SELECT count() FROM analytics.usage_daily WHERE customer_id = 100
+  decoy_sql: |-
+    SELECT count() FROM raw.usage_events WHERE customer_id = 100
+
+- id: ug-07
+  group: definition
+  category: units_grain
+  question: On a day when a customer uses the product, how many units do they use on average?
+  shape: scalar
+  answer_hint: a number of units
+  source: analytics.usage_daily.units (summed per customer and day, healthcheck excluded)
+  gold_sql: |-
+    SELECT avg(units) FROM analytics.usage_daily
+  decoy_sql: |-
+    SELECT avg(units) FROM raw.usage_events
+
+- id: ug-08
+  group: definition
+  category: units_grain
+  question: What is the most units any single customer has used in one day?
+  shape: scalar
+  answer_hint: a number of units
+  source: analytics.usage_daily.units
+  gold_sql: |-
+    SELECT max(units) FROM analytics.usage_daily
+  decoy_sql: |-
+    SELECT max(units) FROM raw.usage_events

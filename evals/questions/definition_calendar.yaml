@@ -1,0 +1,86 @@
+# Category 5: time grain and calendar (fiscal year starts 1 February and is named for the year it ends).
+- id: cal-01
+  group: definition
+  category: calendar
+  question: What was our revenue in fiscal year 2025?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.fiscal_year (FY2025 = 2024-02-01 to 2025-01-31)
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE fiscal_year = 2025
+  decoy_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE toYear(issued_at) = 2025
+
+- id: cal-02
+  group: definition
+  category: calendar
+  question: What was our revenue in our last full fiscal year?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.fiscal_year; today is 2026-06-30, so FY2027 (from 2026-02-01) is in progress and FY2026 is the last full year
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE fiscal_year = 2026
+  decoy_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE toYear(issued_at) = 2025
+
+- id: cal-03
+  group: definition
+  category: calendar
+  question: What is our revenue so far this fiscal year?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.fiscal_year; the fiscal year in progress on 2026-06-30 is FY2027
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE fiscal_year = 2027
+  decoy_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE toYear(issued_at) = 2026
+
+- id: cal-04
+  group: definition
+  category: calendar
+  question: Which fiscal year does an invoice issued on 2025-03-10 belong to?
+  shape: scalar
+  answer_hint: the year as a number, for example 2024
+  source: fiscal year starts 1 February and is named for the year it ends
+  gold_sql: |-
+    SELECT toYear(addMonths(toDate('2025-03-10'), 11))
+  decoy_sql: |-
+    SELECT 2025
+
+- id: cal-05
+  group: definition
+  category: calendar
+  question: Which fiscal year does an invoice issued on 2024-12-15 belong to?
+  shape: scalar
+  answer_hint: the year as a number, for example 2024
+  source: fiscal year starts 1 February and is named for the year it ends
+  gold_sql: |-
+    SELECT toYear(addMonths(toDate('2024-12-15'), 11))
+  decoy_sql: |-
+    SELECT 2024
+
+- id: cal-06
+  group: definition
+  category: calendar
+  question: What was our revenue in the most recent complete calendar month?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices dated by issued_at; today is 2026-06-30, so June is not complete and the month is May 2026
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices
+    WHERE issued_at >= '2026-05-01' AND issued_at < '2026-06-01'
+  decoy_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices
+    WHERE issued_at >= '2026-06-01' AND issued_at < '2026-07-01'
+
+- id: cal-07
+  group: definition
+  category: calendar
+  question: How many invoices were issued in fiscal year 2025?
+  shape: scalar
+  answer_hint: a whole number
+  source: analytics.invoices.fiscal_year
+  gold_sql: |-
+    SELECT count() FROM analytics.invoices WHERE fiscal_year = 2025
+  decoy_sql: |-
+    SELECT count() FROM analytics.invoices WHERE toYear(issued_at) = 2025

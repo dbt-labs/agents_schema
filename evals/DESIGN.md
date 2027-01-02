@@ -181,8 +181,8 @@ step 5 and the independent recomputation in step 3 are there for that reason.
 
 Deterministic, no LLM judge.
 
-- **Answered questions:** compare `answer` to the gold. Numbers match within 0.5% relative (or 0.01
-  absolute). Lists match as sets unless the question asks for an order. Slots match per key.
+- **Answered questions:** compare `answer` to the gold. Non-integer numbers match within 0.5% relative (or
+  0.01 absolute); an integer gold (a count, a year) must match exactly. Lists match as sets unless the question asks for an order. Slots match per key.
 - **SQL check:** re-run the agent's final SQL and compare its result to the gold. Used to separate
   "right query, misreported" from "wrong query".
 - **Unanswerable questions:** correct only if `status = undefined`. An `answered` status is wrong
@@ -245,13 +245,11 @@ package gets no new dependencies:
 evals/
   DESIGN.md
   pyproject.toml
-  generator/          # seeded data generator
+  src/agents_schema_evals/   # generator, build (dbt run, real CLI), arms, questions, gold checks, grading,
+                             # sql tool, agents (model loop and scripted), runner, report
   dbt_project/        # the dbt project: sources, models, descriptions, meta
-  questions/          # questions.yaml: question, shape, gold SQL, decoy SQL, category, provider
-  harness/            # loader (dbt run, dbt parse, real CLI), arm builder, agent loop, recorder
-  grading/            # comparison rules and the build checks
-  reports/            # tables and plots from run outputs
-  tests/              # generator, grader, build checks; no Docker, no API key
+  questions/          # YAML files: question, shape, gold SQL, decoy SQL, category; gold.lock.json
+  tests/              # generator, grader, question bank, harness; the integration tests need only a local ClickHouse
 ```
 
 - Unit tests (no Docker, no network): the grader's comparison rules, the generator's determinism,

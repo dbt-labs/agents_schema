@@ -5,8 +5,8 @@ with refunds as (
     group by invoice_id
 )
 select
-    i.invoice_id,
-    i.customer_id,
+    i.invoice_id as invoice_id,
+    i.customer_id as customer_id,
     i.subscription_id,
     i.issued_at,
     toYear(addMonths(i.issued_at, 11)) as fiscal_year,

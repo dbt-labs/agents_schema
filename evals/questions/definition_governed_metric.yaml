@@ -1,0 +1,120 @@
+# Category 1: a mart column whose description says how a measure is computed.
+- id: gm-01
+  group: definition
+  category: governed_metric
+  question: How much money have we earned from customers since we started?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.net_revenue_cents (gross minus discount minus refunds; billable invoices only)
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices
+  decoy_sql: |-
+    SELECT sum(amount_gross_cents - discount_cents) / 100 FROM staging.invoices WHERE status != 'void'
+
+- id: gm-02
+  group: definition
+  category: governed_metric
+  question: What was our revenue in calendar year 2025?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.net_revenue_cents, dated by issued_at
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE toYear(issued_at) = 2025
+  decoy_sql: |-
+    SELECT sum(amount_gross_cents - discount_cents) / 100 FROM staging.invoices
+    WHERE status != 'void' AND toYear(issued_at) = 2025
+
+- id: gm-03
+  group: definition
+  category: governed_metric
+  question: How much have we given away in discounts on the invoices we bill?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices (excludes void, deleted and test-customer invoices)
+  gold_sql: |-
+    SELECT sum(discount_cents) / 100 FROM analytics.invoices
+  decoy_sql: |-
+    SELECT sum(discount_cents) / 100 FROM staging.invoices
+
+- id: gm-04
+  group: definition
+  category: governed_metric
+  question: How much money have we paid back to customers in refunds on the invoices we bill?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.refund_cents
+  gold_sql: |-
+    SELECT sum(refund_cents) / 100 FROM analytics.invoices
+  decoy_sql: |-
+    SELECT sum(amount_cents) / 100 FROM staging.refunds
+
+- id: gm-05
+  group: definition
+  category: governed_metric
+  question: What is our average revenue per invoice?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.net_revenue_cents
+  gold_sql: |-
+    SELECT avg(net_revenue_cents) / 100 FROM analytics.invoices
+  decoy_sql: |-
+    SELECT avg(amount_gross_cents - discount_cents) / 100 FROM staging.invoices WHERE NOT is_deleted
+
+- id: gm-06
+  group: definition
+  category: governed_metric
+  question: How much revenue have our enterprise-size customers brought in?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices.net_revenue_cents joined to analytics.customers.segment
+  gold_sql: |-
+    SELECT sum(i.net_revenue_cents) / 100
+    FROM analytics.invoices AS i INNER JOIN analytics.customers AS c ON c.customer_id = i.customer_id
+    WHERE c.segment = 'enterprise'
+  decoy_sql: |-
+    SELECT sum(i.amount_gross_cents - i.discount_cents) / 100
+    FROM staging.invoices AS i INNER JOIN staging.customers AS c ON c.customer_id = i.customer_id
+    WHERE c.segment = 'enterprise' AND i.status != 'void'
+
+- id: gm-07
+  group: definition
+  category: governed_metric
+  question: How much of our revenue comes from invoices that customers have not paid yet?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.invoices description (revenue is recognised when invoiced, so open invoices count)
+  gold_sql: |-
+    SELECT sum(net_revenue_cents) / 100 FROM analytics.invoices WHERE status = 'open'
+  decoy_sql: |-
+    SELECT sum(amount_gross_cents - discount_cents) / 100 FROM staging.invoices WHERE status = 'open'
+
+- id: gm-08
+  group: definition
+  category: governed_metric
+  question: What was our recurring revenue for the month of March 2026?
+  shape: scalar
+  answer_hint: a number of dollars
+  source: analytics.mrr_monthly (list price of plans live at month end, summed)
+  gold_sql: |-
+    SELECT sum(mrr_cents) / 100 FROM analytics.mrr_monthly WHERE month_start = '2026-03-01'
+  decoy_sql: |-
+    SELECT sum(p.monthly_price_cents) / 100
+    FROM staging.subscriptions AS s FINAL INNER JOIN staging.plans AS p ON p.plan_id = s.plan_id
+    WHERE s.status = 'active'
+
+- id: gm-09
+  group: definition
+  category: governed_metric
+  question: How is our revenue split across customer size bands?
+  shape: slots
+  answer_hint: 'a JSON object mapping each size band to dollars of revenue, e.g. {"band": 123.45}'
+  source: analytics.invoices.net_revenue_cents joined to analytics.customers.segment
+  gold_sql: |-
+    SELECT c.segment, sum(i.net_revenue_cents) / 100
+    FROM analytics.invoices AS i INNER JOIN analytics.customers AS c ON c.customer_id = i.customer_id
+    GROUP BY c.segment
+  decoy_sql: |-
+    SELECT c.segment, sum(i.amount_gross_cents - i.discount_cents) / 100
+    FROM staging.invoices AS i INNER JOIN staging.customers AS c ON c.customer_id = i.customer_id
+    WHERE i.status != 'void'
+    GROUP BY c.segment

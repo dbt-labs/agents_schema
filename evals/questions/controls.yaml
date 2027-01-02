@@ -1,0 +1,182 @@
+# Controls: answerable from the tables alone, no business definition needed. They show whether the AGENTS schema
+# makes an easy question worse.
+
+- id: ctl-01
+  group: control
+  category: control
+  question: How many payment records are there?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.payments
+
+- id: ctl-02
+  group: control
+  category: control
+  question: What is the total amount of all payments received?
+  shape: scalar
+  answer_hint: a number of dollars
+  gold_sql: |-
+    SELECT sum(amount_cents) / 100 FROM raw.payments
+
+- id: ctl-03
+  group: control
+  category: control
+  question: How many payments have been made with each payment method?
+  shape: slots
+  answer_hint: 'a JSON object mapping each method to a count, e.g. {"method": 10}'
+  gold_sql: |-
+    SELECT method, count() FROM raw.payments GROUP BY method
+
+- id: ctl-04
+  group: control
+  category: control
+  question: How many plans do we sell?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.plans
+
+- id: ctl-05
+  group: control
+  category: control
+  question: What are the names of the plans we sell?
+  shape: list
+  answer_hint: a JSON list of plan names
+  gold_sql: |-
+    SELECT name FROM raw.plans
+
+- id: ctl-06
+  group: control
+  category: control
+  question: How many refund records are there?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.refunds
+
+- id: ctl-07
+  group: control
+  category: control
+  question: What is the largest single refund ever issued?
+  shape: scalar
+  answer_hint: a number of dollars
+  gold_sql: |-
+    SELECT max(amount_cents) / 100 FROM raw.refunds
+
+- id: ctl-08
+  group: control
+  category: control
+  question: On what date was the earliest invoice in the raw invoices table issued?
+  shape: scalar
+  answer_hint: a date as YYYY-MM-DD
+  gold_sql: |-
+    SELECT min(issued_at) FROM raw.invoices
+
+- id: ctl-09
+  group: control
+  category: control
+  question: On what date was the most recent payment made?
+  shape: scalar
+  answer_hint: a date as YYYY-MM-DD
+  gold_sql: |-
+    SELECT max(toDate(paid_at)) FROM raw.payments
+
+- id: ctl-10
+  group: control
+  category: control
+  question: What kinds of usage events does the raw usage events table record?
+  shape: list
+  answer_hint: a JSON list of event types
+  gold_sql: |-
+    SELECT DISTINCT event_type FROM raw.usage_events
+
+- id: ctl-11
+  group: control
+  category: control
+  question: How many usage events were recorded on 2026-05-15 in the raw usage events table?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.usage_events WHERE toDate(occurred_at) = '2026-05-15'
+
+- id: ctl-12
+  group: control
+  category: control
+  question: In how many different countries do the customers in the raw customers table live?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT uniqExact(country) FROM raw.customers
+
+- id: ctl-13
+  group: control
+  category: control
+  question: Which countries appear in the raw customers table?
+  shape: list
+  answer_hint: a JSON list of two-letter country codes
+  gold_sql: |-
+    SELECT DISTINCT country FROM raw.customers
+
+- id: ctl-14
+  group: control
+  category: control
+  question: How many card payments were made in 2025?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.payments WHERE method = 'card' AND toYear(paid_at) = 2025
+
+- id: ctl-15
+  group: control
+  category: control
+  question: How many rows in the raw invoices table have the status void?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.invoices WHERE status = 'void'
+
+- id: ctl-16
+  group: control
+  category: control
+  question: What is the list price of the Growth plan per month?
+  shape: scalar
+  answer_hint: a number of dollars
+  gold_sql: |-
+    SELECT monthly_price_cents / 100 FROM raw.plans WHERE name = 'Growth'
+
+- id: ctl-17
+  group: control
+  category: control
+  question: Which payment method is used most often?
+  shape: scalar
+  answer_hint: the method name
+  gold_sql: |-
+    SELECT method FROM raw.payments GROUP BY method ORDER BY count() DESC LIMIT 1
+
+- id: ctl-18
+  group: control
+  category: control
+  question: How many distinct customers appear in the raw subscriptions table?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT uniqExact(customer_id) FROM raw.subscriptions
+
+- id: ctl-19
+  group: control
+  category: control
+  question: How many rows in the raw support tickets table have priority urgent?
+  shape: scalar
+  answer_hint: a whole number
+  gold_sql: |-
+    SELECT count() FROM raw.support_tickets WHERE priority = 'urgent'
+
+- id: ctl-20
+  group: control
+  category: control
+  question: What is the average payment amount?
+  shape: scalar
+  answer_hint: a number of dollars
+  gold_sql: |-
+    SELECT avg(amount_cents) / 100 FROM raw.payments

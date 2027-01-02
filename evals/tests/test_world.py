@@ -21,6 +21,15 @@ class WorldTests(unittest.TestCase):
     def rows(self, user: str, sql: str):
         return self.conn.client(user, EVAL_PASSWORD).query(sql).result_rows
 
+    def test_timestamps_are_stored_as_generated_whatever_the_client_timezone(self):
+        from agents_schema_evals.generator import generate
+
+        first = generate()["usage_events"].rows[0]
+        stored = self.conn.client().query(
+            f"SELECT occurred_at FROM raw.usage_events WHERE event_id = {first[0]}"
+        ).result_rows[0][0]
+        self.assertEqual(stored.replace(tzinfo=None), first[2])
+
     def test_arm_a_cannot_see_the_agents_database(self):
         self.assertNotIn("AGENTS", [r[0] for r in self.rows("eval_a", "SHOW DATABASES")])
         self.assertEqual(self.rows("eval_a", "SELECT name FROM system.tables WHERE database = 'AGENTS'"), [])
@@ -56,6 +65,24 @@ class WorldTests(unittest.TestCase):
         self.assertGreater(columns, 40)
         self.assertGreater(deps, 0)
         self.assertEqual(self.rows("eval_b", "SELECT count() FROM AGENTS.DBT_MODEL WHERE description = ''"), [(0,)])
+
+    def test_every_documented_column_exists_in_the_built_table(self):
+        documented = self.rows(
+            "eval_b",
+            "SELECT m.schema_name, m.name, c.column_name FROM AGENTS.DBT_COLUMN AS c"
+            " INNER JOIN AGENTS.DBT_MODEL AS m ON m.unique_id = c.model_id",
+        )
+        actual = {(d, t, c) for d, t, c in self.rows("eval_a", "SELECT database, table, name FROM system.columns")}
+        # The table alias differs from the model name for marts (see the dbt project); match on either.
+        aliases = {"dim_customers": "customers", "dim_plans": "plans", "fct_subscriptions_current": "subscriptions_current",
+                   "fct_invoices": "invoices", "fct_invoices_v1": "invoices_v1", "fct_mrr_monthly": "mrr_monthly",
+                   "fct_support_tickets": "support_tickets", "fct_usage_daily": "usage_daily"}
+        missing = []
+        for schema, model, column in documented:
+            table = aliases.get(model, model.removeprefix("stg_"))
+            if (schema, table, column) not in actual:
+                missing.append((schema, table, column))
+        self.assertEqual(missing, [], "documented columns that do not exist in the built tables")
 
     def test_the_traps_change_the_answer(self):
         sums = self.rows(
