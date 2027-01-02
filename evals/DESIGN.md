@@ -34,13 +34,14 @@ Four arms on the same data, the same model and the same tool. Only the metadata 
 | Arm | Name | What the agent has |
 |---|---|---|
 | A | `information_schema` | One read-only SQL tool. The warehouse's built-in metadata (`system.tables`, `system.columns`). The `AGENTS` database does not exist for this user. |
-| B | `agents_schema` | The same tool, plus the `AGENTS` database with the dbt tables (`DBT_MODEL`, `DBT_COLUMN`, `DBT_DEPENDENCY`) and `AGENTS.ROOT`, **with the skill rows removed**. The prompt says a metadata database `AGENTS` exists and to start at `AGENTS.ROOT`. |
+| B | `agents_schema` | The same tool, plus the `AGENTS` database with the dbt tables (`DBT_MODEL`, `DBT_COLUMN`, `DBT_DEPENDENCY`) and `AGENTS.ROOT`, **with the skill rows hidden**. The prompt says a metadata database `AGENTS` exists and to start at `AGENTS.ROOT`. |
 | C | `agents_schema_skill` | Arm B, plus the shipped analyst skill (`agents-schema-analyst-clickhouse.md`) as extra system context. |
 | S | `agents_schema_shipped` | `AGENTS` exactly as the CLI writes it. Running the dbt provider also publishes the analyst skill into `AGENTS.ROOT` (key `skill/agents-schema-analyst`, plus a `SKILL_USE` table), so the skill is there to find but is not in the prompt. |
 
 Why both B and S: the real CLI always leaves the skill in `ROOT`, so S is what a user actually gets.
-Removing those rows for B is what lets us separate "the tables help" from "the skill helps". The
-loader builds B by deleting the `skill/` rows and `SKILL_USE` after the real CLI run.
+Hiding those rows for B is what lets us separate "the tables help" from "the skill helps". B is not a
+separate copy: it is the same `AGENTS` database seen by a different user, with a ClickHouse row policy
+hiding the skill rows from `ROOT` and no grant on `SKILL_USE`.
 
 Isolation: arms A and B use the same ClickHouse server and the same business data. They differ only
 in the ClickHouse user: arm A's user has no grant on `AGENTS`, so `SHOW DATABASES` and
@@ -50,8 +51,9 @@ on the business database, `SHOW DATABASES`, `system.databases` and `system.table
 database, and `CREATE TABLE` is refused. One leak remains: a query that names `AGENTS.ROOT`
 directly returns a "not enough privileges" error, which reveals that the database exists. An agent
 would have to guess the name, so this is accepted, and every arm-A query that mentions `AGENTS` is
-counted and reported.) Arms B, C and S use separate `AGENTS` databases, rebuilt from the same
-manifest, so they cannot affect each other.
+counted and reported.) Arms B, C and S read one `AGENTS` database, written once by the real CLI; B and C see it through a row
+policy and a narrower grant, and S sees all of it. So every arm reads identical business data and
+identical metadata except for the skill rows, and the only difference is the user's permissions.
 
 What each comparison answers:
 
